@@ -1,0 +1,54 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure plugin
+        shell: pwsh
+        run: cmake -S custom-plugins -B build/plugin -A x64
+
+      - name: Build plugin
+        shell: pwsh
+        run: cmake --build build/plugin --config Release --target advance_control_asi
+
+      - name: Verify ASI output
+        shell: pwsh
+        run: |
+          $asi = 'custom-plugins/advance_control.asi'
+          if (-not (Test-Path -LiteralPath $asi)) {
+            throw "Expected build output not found: $asi"
+          }
+          Get-Item -LiteralPath $asi | Select-Object FullName, Length | Format-List
+
+      - name: Configure tests
+        shell: pwsh
+        run: cmake -S tests -B build/tests -A x64
+
+      - name: Build tests
+        shell: pwsh
+        run: cmake --build build/tests --config Release
+
+      - name: Run tests
+        shell: pwsh
+        run: ctest --test-dir build/tests -C Release --output-on-failure
+
+      - name: Upload ASI
+        uses: actions/upload-artifact@v4
+        with:
+          name: advance_control-asi
+          path: custom-plugins/advance_control.asi
+          if-no-files-found: error

@@ -1,0 +1,75 @@
+# Build trees
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+Testing/
+compile_commands.json
+CTestTestfile.cmake
+cmake_install.cmake
+install_manifest.txt
+
+# MSVC / Visual Studio
+.vs/
+*.vcxproj.user
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+*.aps
+*.ncb
+ipch/
+*.obj
+*.pch
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+*.exe
+*.asi
+*.idb
+*.ipdb
+*.iobj
+*.tlog
+*.recipe
+*.res
+*.obj.d
+*.sarif
+
+# Compiled leftovers
+*.o
+*.a
+*.so
+*.dylib
+
+# IDEs / editors
+.idea/
+.vscode/
+*.code-workspace
+*.swp
+*~
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Logs and temp files
+logs/
+*.log
+*.tmp
+*.temp
+Thumbs.db
+.DS_Store
+
+# Runtime files written next to advance_control.asi / its data folder
+keymap.ini
+advance_control.ini
+advance_control-keymap.ini
+advance_control-keymap.txt
+advance_control-trace.txt
+*.gfx

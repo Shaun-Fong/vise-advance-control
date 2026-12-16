@@ -1,6 +1,7 @@
-// 检查仓库里的 keymap.template.ini 能不能被解析器完整接受（避免给用户一份加载失败的模板）。
+// Check that both shipped keymap templates (English and Chinese) parse and keep the expected defaults.
 #include <windows.h>
 
+#include <cstddef>
 #include <cstdio>
 
 #include "../advance_control/keymap.hpp"
@@ -16,15 +17,26 @@ short __stdcall key_state(int vk) {
     return g_down[vk] ? static_cast<short>(0x8000) : 0;
 }
 
-}  // namespace
+void reset_keys() {
+    for (bool& down : g_down) {
+        down = false;
+    }
+}
 
-int wmain() {
-    ac_keymap::set_key_state_fn(key_state);
-    const bool loaded = ac_keymap::load(L"advance_control\\keymap.template.ini");
-    std::printf("loaded=%d count=%zu log=%s\n", loaded ? 1 : 0, ac_keymap::binding_count(),
+struct TemplateResult {
+    bool ok = false;
+    std::size_t bindings = 0;
+};
+
+TemplateResult check_template(const wchar_t* path, const char* label) {
+    reset_keys();
+    ac_keymap::set_state(ac_keymap::State::OnFoot);
+    const bool loaded = ac_keymap::load(path);
+    const std::size_t bindings = ac_keymap::binding_count();
+    std::printf("%s: loaded=%d count=%zu log=%s\n", label, loaded ? 1 : 0, bindings,
                 ac_keymap::take_log().c_str());
     if (!loaded) {
-        return 1;
+        return {};
     }
 
     ac_keymap::set_state(ac_keymap::State::Menu);
@@ -38,7 +50,7 @@ int wmain() {
     const bool up = (ac_keymap::frame().buttons & 0x0001) != 0;
     g_down[VK_UP] = false;
 
-    // [phone] 的默认 B = Back：手机锁定复用 [phone] 时，退出键应为 Backspace、不是 on_foot 的 LCtrl。
+    // [phone] defaults B = Back: the phone exit key must be Backspace, not the on_foot LCtrl mapping.
     ac_keymap::set_state(ac_keymap::State::Phone);
     g_down[VK_BACK] = true;
     ac_keymap::update();
@@ -46,7 +58,20 @@ int wmain() {
     g_down[VK_BACK] = false;
     ac_keymap::set_state(ac_keymap::State::OnFoot);
 
-    std::printf("menu A(Enter)=%d DpadUp(Up)=%d phone B(Backspace)=%d state=%s\n", a ? 1 : 0,
-                up ? 1 : 0, phone_exit ? 1 : 0, ac_keymap::state_name(ac_keymap::state()));
-    return (a && up && phone_exit) ? 0 : 1;
+    std::printf("%s: menu A(Enter)=%d DpadUp(Up)=%d phone B(Backspace)=%d\n", label, a ? 1 : 0,
+                up ? 1 : 0, phone_exit ? 1 : 0);
+    return {a && up && phone_exit, bindings};
+}
+
+}  // namespace
+
+int wmain() {
+    ac_keymap::set_key_state_fn(key_state);
+    const TemplateResult english = check_template(L"advance_control\\keymap.template.ini", "english");
+    const TemplateResult chinese =
+        check_template(L"advance_control\\keymap.template-ZHC.ini", "chinese");
+    const bool same_bindings = english.bindings == chinese.bindings;
+    std::printf("bindings english=%zu chinese=%zu same=%d\n", english.bindings, chinese.bindings,
+                same_bindings ? 1 : 0);
+    return (english.ok && chinese.ok && same_bindings) ? 0 : 1;
 }

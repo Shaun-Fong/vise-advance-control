@@ -46,9 +46,39 @@ jobs:
         shell: pwsh
         run: ctest --test-dir build/tests -C Release --output-on-failure
 
-      - name: Upload ASI
+      - name: Stage release package
+        shell: pwsh
+        run: ./scripts/package-advance-control.ps1
+
+      - name: Verify release package
+        shell: pwsh
+        run: |
+          $root = 'build/package'
+          $required = @(
+            "$root/plugins/advance_control.asi",
+            "$root/plugins/advance_control.ini",
+            "$root/plugins/advance_control/keymap.ini",
+            "$root/plugins/advance_control/keymap.template.ini",
+            "$root/plugins/advance_control/keymap.template-ZHC.ini"
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+              throw "Package file missing: $file"
+            }
+          }
+          $ini = Get-Content -LiteralPath "$root/plugins/advance_control.ini" -Raw
+          if ($ini -notmatch '(?m)^\s*enabled=1\s*$') {
+            throw 'Packaged advance_control.ini must enable the plugin (enabled=1)'
+          }
+          $icons = @(Get-ChildItem -LiteralPath "$root/plugins/advance_control/icon" -Filter '*.png' -File)
+          if ($icons.Count -lt 1) {
+            throw 'No icon files staged in plugins/advance_control/icon'
+          }
+          Write-Host "Verified package: $($icons.Count) PNG icons under plugins/advance_control/icon"
+
+      - name: Upload package
         uses: actions/upload-artifact@v4
         with:
-          name: advance_control-asi
-          path: custom-plugins/advance_control.asi
+          name: advance_control-package
+          path: build/package
           if-no-files-found: error

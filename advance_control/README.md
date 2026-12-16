@@ -18,7 +18,9 @@
 | `ac_util.cpp` | 路径、日志、ini、只读内存读取等基础件 |
 | `keymap.cpp` / `keymap.hpp` | keymap.ini 解析、十一状态切表、诊断输出 |
 | `advance_abc.hpp` | AS3 `DoABC` 生成器（`getDefinition` 能查到的空类；与启动器 vodka 的 `abc.rs` 逐字节对齐） |
-| `icon\<键名>.png` | 按键图标素材（键名见 2.6，如 `W.png`、`Space.png`、`Mouse1.png`），运行时从 `advance_control\icon\` 读 |
+| `icon\<键名>.png` | 按键图标素材（仓库自带 92 张，键名见 2.6，如 `W.png`、`Space.png`、`Mouse1.png`）；运行时从 `.asi` 同目录的 `advance_control\icon\` 读 |
+| `keymap.template.ini` / `keymap.template-ZHC.ini` | 英文 / 中文按键映射模板（默认绑定完全相同，仅注释语言不同） |
+| `advance_control.default.ini` | 发布包默认配置模板（`enabled=1`，打包时改名为 `.asi` 同目录的 `advance_control.ini`） |
 | `README.md` | 本文件 |
 
 共享依赖仍在 `custom-plugins/` 下：`../custom-plugins/player_state.hpp`（玩家状态）、`../custom-plugins/third_party/minhook/`（x64 API 钩子，BSD-2-Clause）、`../sdk/include`（VISE 插件 ABI）。构建脚本仍是 `custom-plugins/CMakeLists.txt` 里的 `advance_control_asi` 目标，只是源文件路径指向本目录。
@@ -134,6 +136,7 @@
 - **电台状态与 VISE 菜单组合键**（0.17.22）：VISE 菜单默认用 RB+DpadLeft（备用 LB+DpadRight）开关手柄呼出菜单，而电台状态本来就要一直按住 DpadLeft，切电台的 RB 又常是键盘映射；如果不处理，按一次切台就会误呼出菜单，状态被抢到 `[menu]`，`[radio]` 里的摇杆等配置也会跟着失效。现在在 `ac_keymap::state()==Radio` 且 `g_rt.menu_visible==false` 时，只对菜单模块（`vise-menu.asi`）的肩键读取做过滤：`vise_xinput_get_raw_state` / 白名单放行的 `XInputGetState` 清掉 `0x0100|0x0200` 两位，`SDL_GetGamepadButton` 对 SDL 肩键枚举 9/10 返回 false；游戏本体读到的 LB/RB 不受影响。`g_rt.menu_visible` 0.17.22 起每帧刷新，F4 打开菜单后下一次 tick 置真，菜单内的肩键导航照常；SDL3 晚加载时每 tick 重试挂钩，所以插件启动时 SDL3 还没加载也能装上。诊断新增 `radio_guard:` 行（`raw`/`sdl` 是否挂上、`blocks` 拦下的肩键读取次数）。
 - **菜单状态**（0.14.0，0.17.11 增强）：主菜单 / 暂停菜单和游戏内是两张不同的表。0.17.11 起另直接读取游戏自己的 HUD Screen Table，判断 `ShopMenu`（`0x4CE02008`） / `PauseMenu`（`0x01C46AD2`）是否可见（`1.0.2.1`：manager 指针 `base+0x0999ABD8`，manager `+0x20` 是 16 字节 entry 数组、`+0x28` 是 u16 数量，entry 的 hash / component 指针在 `+0x0` / `+0x8`；component 需满足 `vtable+0x28 == base+0x04DF8430`、`+0x3A == 2`、`+0x38 == 0`、`(vis&2) || !(vis&1)`）；全部用 `read_guarded` 只读、不调用游戏函数，任一屏幕可见就作为 `[menu]` 的显式信号，`[phone]` 仍优先。旧的光标可见（`CURSORINFO` + `GetForegroundWindow` + `GetWindowRect`/`PtInRect`）、相机更新停滞 >700ms、ECS 读不到玩家仍保留作后备。启动器把鼠标左键当成手柄 A 的行为在【高级控制】打开时被挡掉，用户可以在 `[menu]` 里把 A 绑到回车（`A = Enter`）用键盘确认。`[menu]` 没有状态回退：不写这一段，菜单里的按钮都不映射；摇杆方向留空仍用全局 `[sticks]` 兜底，写 `none` 关闭。F4 的 VISE 菜单不算游戏菜单。诊断 `gmenu:` 行给出 `open/show/inside/fg_ours/state_ok/cam_stall/cam_idle/cursor_menu/hud_shop/hud_pause`。0.17.23 起，`on_tick()` 每帧先用 `game_menu_screen_mask()` 比较 `PauseMenu`/`ShopMenu` 的可见性（F4 的 VISE 菜单打开时排除），在屏幕出现/隐藏的那一帧立即 `poll_keymap_state()`，不等 0.15 秒轮询；光标 / 相机 / ECS 兜底仍按原节奏。0.17.25 起，`game_menu_out_of_play_mask()` 每帧读取游戏 Out-of-Play 标志（front end active / user pause / menu pause / system pause / extra pause / modal alert），并入 `probe_menu()` 与 `fast_game_menu_screen_open()`：地图界面不会让 HUD `PauseMenu` 显示，现在地图/暂停标志一出现就在同一帧切 `[menu]`；诊断 `gmenu:` 行新增 `oop=0x..` 便于实机核对是哪个标志触发。F4 的 VISE 菜单打开时仍排除游戏菜单。
 - **手机状态**（0.16.0 新增，0.17.7 重做，0.17.16 改用手机任务原生，0.17.17 加入手机相机，0.17.18 加入手机道具模型匹配）：手机 UI 打开或手机拿在手上时切到 `[phone]`，且优先级高于菜单检测和 `!state_ok` 回退。0.17.7 起改用 UI 信号：直接监听游戏把 phone home 对象注册/注销的 `_REGISTER_OBJECT`（RVA `0x044CCEE0`）/`_DATABINDING_UNREGISTER_OBJECT`（RVA `0x044CE460`），name `0x5AF9E133` 且 class type `0x910D6A0F` 时置“手机打开”，注销同一对象时清掉；插件用 MinHook 套在 core 已有的 E9 钩子外面，两边自然串联，卸载不会破坏 core 的 GameUI 功能。但该 UI 信号在关闭手机界面时即清零，**不表示手机已经收起**。0.17.16 起主判据改为 `PED::IS_PED_RUNNING_MOBILE_PHONE_TASK`（1.0.2.1：hash `0x7D0DA88AD501AD08`，签名 `h,b->b`，第二参数传 `FALSE`；与同版本 Kerosene 的“手机是否拿出”判断一致），从拿出手机到收起持续为真——取消锁定、关闭手机界面后仍为真，实机此时 `ps:` 可能只剩 `步行 搬运`；0.17.17 起再加入 `MOBILE::_IS_CELL_CAM_ACTIVE_FOR_PED`（1.0.2.1：hash `0xE2EB7E2EB1B8BA6C`，签名 `h->b`，手机相机任务激活时为真），手机相机 / AI爽窥期间即使手机任务暂时读不到也保持 `[phone]`。它和旧的 `phone_active`、`phone_state > 0` 以及 0.17.18 新增的 `phone_prop_held` 一起构成 `PlayerState::phone_in_use()`；手机模式 `_GET_PLAYER_MOBILE_PHONE_MODE` 与同一手机任务传 `TRUE` 的宽松结果只写诊断，不参与判定。0.17.18 起，`phone_prop_held` 由 `MOBILE::_GET_MOBILE_PHONE_MODEL_FOR_PED` 返回的手机模型与 `GET_ENTITY_MODEL(_GET_CURRENTLY_HELD_ENTITY / _GET_FIRST_ENTITY_PED_IS_CARRYING)` 的实体模型比较得到（1.0.2.1 hash：`0xC9C4698B309482AE` / `0x4B9A8E71926063E3` / `0xB0D3D66927F932D5` / `0x6DEF2C9A2589560C`），任一匹配即保持 `[phone]`；它不依赖瞄准标志。诊断 `phone:` 行给出 `hooks/mh/ui/home/calls`；`ps:` 行在任一手机信号或搬运时显示 `手机任务=1 手机相机=0 手机=0(状态9) 手机模式=0 手机道具=0 手机模型=0x… 手持模型=0x… 搬运模型=0x…`（`手机任务` 是上述原生，`手机相机` 是 cell cam，`手机`/状态是旧两个原生，`手机模式` 仅诊断，后三者是 64 位模型哈希），宽松结果与 `手机任务` 不一致时再显示 `任务宽松=1`；没有手机信号且不在搬运时没有这段。手机界面的“返回 / 收起手机”是手柄 B，模板里默认 `B = Backspace`；`[phone]` 里没写的键沿用 `[on_foot]`，写了的逐键覆盖，要禁用就写 `none`。0.17.14~0.17.17 曾用 `kTargeting` / `PlayerState::phone_lock_mode()`（步行 + 锁定 + 搬运）推测手机；0.17.18 起全部移除，普通搬运 + 瞄准不再算手机，也不会因为切到 `[phone]` 后 LT 从 Mouse2 变成别的键而制造 150ms 级往返。`poll_keymap_state()` 只要 `phone_table_active()`（即 `phone_in_use()`）成立就按 `[phone]` 处理并压过 `[menu]`，不依赖 phone home 钩子的 `ui` 是否置位，也不新增映射状态或模板段。退出键和图标都按 `[phone]` 表解析，不会再出现图标 Backspace、实际却按步行表 LCtrl 的情况。0.17.20 起 `on_tick()` 每帧调用 `fast_phone_active()`：手机 UI 钩子打开时直接为真，否则只执行 `Reader::poll_phone()` 的手机信号读取；结果与当前 `ac_keymap::state() == Phone` 不一致时立即调用完整 `poll_keymap_state()` 并写状态切换诊断。其它完整状态仍每 0.15 秒采一次；0.17.23 起暂停/商店菜单屏幕的边缘另做每帧快检（见上）。
+- 模板：仓库提供两份默认绑定完全相同的模板，英文 `advance_control\keymap.template.ini`、中文 `advance_control\keymap.template-ZHC.ini`；把任意一份复制到 `advance_control\` 并改名 `keymap.ini` 即可使用（发布包已自动放好）。
 - 文件名：优先 `advance_control\keymap.ini`（0.17.0 起的统一数据目录），其次 `.asi` 同目录的 `keymap.ini` / `advance_control-keymap.ini`。启动时一个都没找到的话，tick 每秒重试一次（不会刷日志），后放进去的文件不用重启游戏就能生效。
 - 格式是 `[sticks]` + 十一个状态段 + `按钮 = 键1, 键2`（状态段里还能写 `LSUp` / `LSDown` / `LSLeft` / `LSRight` / `RSUp` / `RSDown` / `RSLeft` / `RSRight`）；解析器容忍 BOM、注释（`;` / `#` / `//`）、大小写、段名下划线；未知按钮 / 键名会让整份文件**加载失败并保留上一份**（避免手滑清空绑定），未知段只告警。
 - 状态表是**逐键覆盖**（0.15.0）：当前状态表里写了的按钮就用它，`= none` 表示这个状态显式不映射，留空就沿回退链沿用上一张表的绑定。回退链：`[aiming]`、`[melee]` → `[on_foot]`；`[bicycle]` → `[vehicle_land]`；`[swimming]`、`[parachute]`、`[phone]` → `[on_foot]`；`[radio]` 不固定回退，按进入前的基态逐键继承（`DpadLeft` 始终继承基态，`View`/`Menu` 在电台状态始终不映射；0.17.21 起）；`[menu]` 不回退（菜单里没写的键就是没有）。这样 `[melee]` 只写 `X = Mouse1` 时，蹲下 / 手电 / 地图仍然沿用 `[on_foot]`，不会因为按了一下近战就整片失灵。状态段里的摇杆方向（0.17.8 起）也按同一条回退链逐方向覆盖；回退链里都没写的方向，最后用全局 `[sticks]` 兜底，写 `= none` 会连全局兜底一起关掉（例如 `[vehicle_land]` 里 `LSUp = Up`、`LSDown = none`，可以避免全局 W/S 同时触发左摇杆和油门/倒车）。诊断 `sticks:` 行按当前状态解析并标注 `(继承)` / `(全局 [sticks])`。
@@ -155,11 +158,17 @@
 
 ## 3. `advance_control.ini`
 
+默认值保存在仓库的 `advance_control\advance_control.default.ini`，发布包会把它复制为 `.asi` 同目录的 `advance_control.ini`（默认开启）。解析器只认整行 `#`/`;` 注释，值后面不要写行内注释；所有键都可以省略，省略时使用代码默认值（`enabled=0` 等）：
+
 ```ini
-enabled=1              ; 输入屏蔽 + 按键图标替换
-debug=0                ; 1=输出全部日志/诊断/trace/gfx dump并启用状态toast；0（默认，没写也算0）=全部关闭且不显示状态toast
-icon_block=1           ; 兼容键：启动时被 enabled 覆盖
-virtual_pad=1          ; 1=映射表加载后手柄常驻（可中途开关高级控制）；0=启动前必须打开
+# 输入屏蔽 + 按键图标替换
+enabled=1
+# 1=输出日志/诊断/trace/gfx dump 并启用状态 toast；0（默认，没写也算 0）=全部关闭
+debug=0
+# 兼容键：启动时被 enabled 覆盖
+icon_block=1
+# 1=映射表加载后手柄常驻（可中途开关高级控制）；0=启动前必须打开高级控制
+virtual_pad=1
 camera_walk_disable=1
 camera_ground_disable=1
 camera_air_disable=1
@@ -170,14 +179,14 @@ camera_boat_disable=1
 
 | 文件 | 内容 |
 |---|---|
-| `advance_control\keymap.ini` | 按键映射（见 2.6） |
-| `advance_control\icon\<键名>.png` | 按键图标素材 |
+| `advance_control\keymap.ini` | 按键映射（见 2.6；发布包自带英文默认模板） |
+| `advance_control\icon\<键名>.png` | 按键图标素材（发布包自带 92 张） |
 | `advance_control\advance_control-keymap.txt` | 按键映射诊断（仅 `debug=1` 时写，有变化才写） |
 | `advance_control\advance_control-original-icons.gfx` | 截获的游戏原版图标影片（还原用的功能缓存，始终保留） |
 | `advance_control\advance_control-input_icons*.gfx` | 改写变体 dump（仅 `debug=1` 时写，排查用） |
 | `advance_control\advance_control-trace.txt` | 仅 `debug=1` 时的分步 trace |
 
-旧的 `advance_control.ini` 仍在 `.asi` 同目录；`keymap.ini` 也还认 `.asi` 同目录那一份（方便升级），但优先用数据文件夹里的。
+发布包（根 README 的 Packaging / CI）布局是 `plugins\advance_control.asi`、`plugins\advance_control.ini`（默认开启），以及 `plugins\advance_control\` 下的英文 `keymap.ini`、两份模板 `keymap.template.ini`（英文）/ `keymap.template-ZHC.ini`（中文）和 `icon\` 里 92 张 PNG。`.asi` 同目录的 `advance_control.ini` 是主配置；`keymap.ini` 也还认 `.asi` 同目录那一份（方便升级），但优先用数据文件夹里的。
 
 `debug=0`（默认，没写也是 0）时插件不向宿主输出任何日志，也不写诊断 txt、trace 和输入影片 dump，也不显示游戏内状态 toast、不定位 GameUI 桥；只停止产生新文件，旧文件不会自动删除。只有明确写 `debug=1` 才全部打开。`advance_control-original-icons.gfx` 是还原原版图标用的功能缓存，不受 `debug` 影响。
 
@@ -328,3 +337,4 @@ build-zhc\tmp\keymap_test.exe
 | 0.17.24 | 修“按住映射为 DpadLeft 的键开电台时，`[radio]` 自定义 `RSUp=W`、`RSDown=S` 不生效”：`[vehicle_land]` 本来就把 W/S 映射到 `RT/LT`，`[radio]` 没覆盖这两个按钮，于是按 W/S 会同时触发 RT/LT 和右摇杆；诊断里 0.17.23 电台状态的 `LT/RT` 计数随 W/S 按下增长。现在电台状态下摇杆方向占用的键不再触发同名按钮（`DpadLeft` 始终沿用基态并保留），W/S 只推右摇杆；其它状态不受影响。`bind:` 对被占用的键标 `(摇杆占用)`，`stat:` 不计、`first_key_for_button_in_state()`/图标按键跳过它们；keymap 单测补上继承 RT/LT 冲突、按钮多键与 DpadLeft 例外回归。 |
 | 0.17.25 | 修“地图界面时不时切换状态失败”：地图/暂停不一定让 HUD `PauseMenu`/`ShopMenu` 可见，旧版只能等相机停滞 >700ms、光标或 ECS 兜底，常晚于界面请求图标/输入或漏判。每帧 `read_guarded` 读取游戏 Out-of-Play Flags（`0x09848C01` front end active、`0x0ABBE2E0` user pause、`0x0ABBE2E1` menu pause、`0x07446278` system pause、`0x07453ED0` extra pause、`[0x09E24DF8]+0x14` modal），任一非零并入菜单信号；`on_tick()` 在标志变化的那一帧立即完整采样并切 `[menu]`，`probe_menu()` 同步兜底。诊断 `gmenu:` 加 `oop=`；camtest 新增 fake user pause 的 10ms OOP 快切回归，`game_menu_test` 补全部 6 个标志、modal 无效指针与无 base 测试；版本升到 0.17.25。 |
 | 0.17.26 | 状态 toast 改为仅 `debug=1` 时启用：`debug=0`（默认）不定位 VISE GameUI 桥、不发送状态 toast，游戏内不再出现状态提示（状态文字跟踪仍更新）；`debug=1` 保留原有 toast、基线、取消上一条与诊断行为。`ac_common.hpp` 注释、诊断表头、README 同步标明该门控；新增 `gameui` 单测（直接包含 `ac_gameui.cpp` 并注入假 GameUI 表，覆盖 `debug=0/1`、首次基线、去重与取消上一条）；版本升到 0.17.26。 |
+| 仓库打包 | 按键映射模板拆成英文 `keymap.template.ini` 和中文 `keymap.template-ZHC.ini` 两份（默认绑定相同，`keymap_template` 单测同时校验）；新增 `advance_control.default.ini`（默认 `enabled=1`）和 92 张运行时图标 `icon\`。`scripts/package-advance-control.ps1` 与 GitHub Actions 构建后把 `advance_control.asi`、`advance_control.ini`、`plugins\advance_control\keymap.ini`、两份模板和 `icon\*.png` 打进 artifact zip（`advance_control-package`）。 |

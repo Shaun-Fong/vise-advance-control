@@ -4,9 +4,125 @@
 
 [![Build and test](https://github.com/Shaun-Fong/vise-advance-control/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Shaun-Fong/vise-advance-control/actions/workflows/ci.yml)
 
-Standalone source repository for `advance_control.asi`, the advanced controls plugin for VISE (GTA VI 1.0.2.1 x64).
+<p align="center">
+  <a href="docs/1.png"><img src="docs/1.png" width="280" alt="Advance Control preview 1"></a>
+  <a href="docs/2.png"><img src="docs/2.png" width="280" alt="Advance Control preview 2"></a>
+  <a href="docs/3.png"><img src="docs/3.png" width="280" alt="Advance Control preview 3"></a>
+</p>
 
-For full feature documentation, keymap syntax, diagnostics, and version history, see [advance_control/README.md](advance_control/README.md).
+`vise-advance-control` is a VISE mod that improves keyboard and mouse input for GTA VI.
+
+Unlike Xbox input or the keyboard-and-mouse input built into runners such as Victory and LARP, Advance Control does not use one fixed control scheme. Instead, it splits the character's input into distinct states. On foot, aiming, melee, ground vehicles, aircraft, bicycles, swimming, parachuting, radio, phone, and menus each have their own binding table, and every binding can inherit, override, or disable the mapping it would otherwise use. The result is one universal, state-aware control system with maximum freedom to customize your controls.
+
+## Highlights
+
+- **State-aware controls** — separate mappings for on-foot movement, aiming, melee, vehicles, swimming, parachuting, radio, phone, menus, and more, with per-state inheritance and overrides.
+- **Proper keyboard-and-mouse support** — blocks duplicate game/runner input, turns keys, mouse buttons, and the wheel into controller input, supports analog trigger ramps, and offers mouse-to-stick plus native 1:1 aiming.
+- **Maximum customization** — plain-text keymaps reload live, several keys can share one controller button, individual bindings can be disabled per state, and custom key icons can be swapped in.
+- **Built for VISE** — switches and reload live in the VISE in-game menu, with optional state toasts, diagnostics, and icon replacement.
+
+## Configuration Guide
+
+Advance Control is configured with plain-text INI files. No build step is needed to change controls.
+
+### Files and folders
+
+```text
+<VISE directory>/plugins/
+├── advance_control.asi
+├── advance_control.ini              # main switches (next to the ASI)
+└── advance_control/
+    ├── keymap.ini                   # your key bindings
+    ├── keymap.template.ini          # English reference template
+    ├── keymap.template-ZHC.ini      # Chinese reference template
+    └── icon/                        # key icon PNGs (92 shipped)
+```
+
+`advance_control.ini` is always read from the folder containing `advance_control.asi`. Key bindings, templates, icons, and diagnostic files live in the `advance_control` folder beside it. The release package already contains a ready-to-use starting layout.
+
+### Main switches: `advance_control.ini`
+
+| Key | Shipped | Meaning |
+|---|---|---|
+| `enabled` | `1` | Master switch for input blocking, key mapping, and key-icon replacement. Toggles from the in-game menu are saved back here. |
+| `debug` | `0` | `1` enables verbose logs, diagnostic files, trace dumps, and in-game state toasts. |
+| `icon_block` | `1` | Compatibility key; follows `enabled` after loading. |
+| `virtual_pad` | `1` | Keeps the virtual pad present from game start so Advanced Control can be toggled mid-game. If `0`, Advanced Control must be enabled before the game starts. |
+| `camera_walk_disable` | `1` | Disable camera auto-centering on foot. |
+| `camera_ground_disable` | `1` | Disable camera auto-centering in ground vehicles. |
+| `camera_air_disable` | `1` | Disable camera auto-centering in aircraft. |
+| `camera_boat_disable` | `1` | Disable camera auto-centering in boats. |
+
+If `advance_control.ini` is missing, the plugin starts with Advanced Control off (`enabled=0`) and `debug=0`; omitted keys keep their built-in defaults. Changes to this file are applied when the plugin loads, so restart or reload VISE after editing it. Use one `key=value` per line and put comments on their own lines (`#` or `;`) — do not append comments after a value.
+
+Open the VISE in-game extension menu with `F4` to toggle Advanced Control or reload the keymap. Emergency disable: `Ctrl+Alt+Shift+F12`.
+
+### Key bindings: `keymap.ini`
+
+`keymap.ini` maps keyboard and mouse input to a virtual Xbox controller, with a separate table for each state. The package ships a copy of the English template as `keymap.ini`. Mouse, trigger, stick, menu, and phone defaults are pre-filled; gameplay button rows are intentionally left blank for you to fill in.
+
+Basic syntax:
+
+```ini
+; Left side  = controller button (or stick direction)
+; Right side = keyboard/mouse key(s); commas map several keys to one button
+[on_foot]
+A = Space
+B = Q, E          ; both Q and E press B
+X = Mouse1
+DpadLeft = Tab
+
+[aiming]
+X = none          ; explicitly unmapped while aiming
+
+[vehicle_land]
+LT = S
+RT = W
+
+[radio]
+RSUp = W          ; in the radio state, stick keys win over same-key buttons
+RSDown = S
+```
+
+Rules that matter most:
+
+- Left-hand names: `A B X Y LB RB LT RT LS RS View Menu DpadUp DpadDown DpadLeft DpadRight`, plus the stick directions `LSUp LSDown LSLeft LSRight RSUp RSDown RSLeft RSRight`.
+- Right-hand names are case-insensitive: `A–Z`, `0–9`, `F21`–`F24` (`F1`–`F20` are reserved and cannot be bound), `Space`, `Enter`, `Tab`, `Esc`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, `Up`, `Down`, `Left`, `Right`, `CapsLock`, `LShift`, `RShift`, `LCtrl`, `RCtrl`, `LAlt`, `RAlt`, `Mouse1`–`Mouse5` (left, right, middle, 4, 5), `WheelUp`, and `WheelDown`. `Shift`/`Ctrl`/`Alt` match either side. The template header has the complete reference.
+- Empty value = inherit from the fallback table. `none` = explicitly unmapped in that state. On a stick direction, `none` also disables the global `[sticks]` fallback.
+- `;` starts a comment and may be used at the end of a line.
+
+State sections and fallbacks:
+
+| Section | Used when | Falls back to |
+|---|---|---|
+| `[mouse]` | Mouse-look settings | — |
+| `[analog]` | Trigger ramp settings | — |
+| `[sticks]` | Global default for all stick directions | — |
+| `[on_foot]` | On foot | — |
+| `[aiming]` | Aiming | `[on_foot]` |
+| `[melee]` | Melee | `[on_foot]` |
+| `[vehicle_land]` | Ground vehicles | — |
+| `[vehicle_air]` | Aircraft | — |
+| `[bicycle]` | Bicycles | `[vehicle_land]` |
+| `[swimming]` | Swimming and diving | `[on_foot]` |
+| `[parachute]` | Parachuting | `[on_foot]` |
+| `[menu]` | Game menus and pause screens (not the VISE `F4` menu) | No button fallback; empty stick directions use `[sticks]` |
+| `[phone]` | Phone UI or phone in hand | `[on_foot]` |
+| `[radio]` | Radio controls/menu (hold `DpadLeft`) | State active before the radio opened (`DpadLeft` keeps its base mapping; `View`/`Menu` are unmapped) |
+
+When several states apply at once, the highest-priority one wins: `phone > menu > radio > parachute > swimming > bicycle > vehicle_air > vehicle_land > aiming > melee > on_foot`. In `[radio]`, keys used by the resolved stick directions take priority over button bindings on the same key (except `DpadLeft`).
+
+Mouse look and triggers:
+
+- **Mouse to right stick**: in `[mouse]`, set `RightStick = 1`. `Sensitivity` is a percentage (5–1000; 100 fills the stick at about 20 pixels/frame) and `InvertY = 1` flips vertical look.
+- **Native 1:1 aim**: in `[mouse]`, set `NativeAim = 1` with `RightStick = 0` to bypass stick quantization and add mouse movement directly to the game's look input. Tune `AimSensitivityX` and `AimSensitivityY` (default `0.0015` radians/count; minimum `0.0001`, no upper limit). Do not enable both `RightStick = 1` and `NativeAim = 1`, or the mouse is counted twice.
+- **Analog triggers**: in `[analog]`, set `LT = 1` and/or `RT = 1` to ramp a trigger from 0 to full while held. `RampMs` (default `250`) controls press time and `ReleaseMs` (default `120`) controls release time; `0` keeps digital full-on/full-off.
+
+The plugin checks `keymap.ini` for changes about once per second and reloads it automatically, so you can tune bindings while the game is running. You can also trigger a reload from the in-game menu. If the file contains an unknown button or key name, it is rejected as a whole and the previous valid mapping remains active.
+
+To customize button prompts, replace PNGs in `advance_control/icon/` using the key name as the filename (for example `W.png`, `Space.png`, or `Mouse1.png`). When a button has several bound keys, the first key's icon is used. The package includes 92 default icons.
+
+For state-detection details, radio/phone rules, diagnostics, and complete behavior, see [advance_control/README.md](advance_control/README.md).
 
 ## Contents
 
@@ -77,6 +193,7 @@ The plugin resolves its data directory relative to the ASI: `advance_control.ini
 ## Known Issues
 
 - The key icons shown in prompts are inaccurate.
+- Some missions may not be controllable with the mouse. For example, in the boat-cleaning mission, native 1:1 mouse aim (`NativeAim`) does not hook the right stick, so you can only use the right-stick mapping keys (`I`/`J`/`K`/`L` by default) to move the right stick and adjust the water gun.
 
 ## Origin and License
 

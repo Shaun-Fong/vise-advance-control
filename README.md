@@ -72,7 +72,11 @@ The plugin resolves its data directory relative to the ASI: `advance_control.ini
 
 ## Continuous Integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) automatically builds `advance_control.asi`, compiles and runs the CTests under `tests/`, stages and verifies the release package on `windows-latest`, and uploads the zipped package as the `advance_control-package` artifact.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) automatically builds `advance_control.asi`, compiles and runs the CTests under `tests/`, stages and verifies the release package on `windows-latest`, and uploads the zipped package as the `advance_control-package` artifact. Pushing a `v*` tag also publishes a GitHub Release with `advance_control-<version>-windows-x64.zip` attached.
+
+## Known Issues
+
+- The key icons shown in prompts are inaccurate.
 
 ## Origin and License
 

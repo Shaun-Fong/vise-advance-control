@@ -72,7 +72,11 @@ build\package\plugins\advance_control\icon\*.png    # 92 张运行时图标
 
 ## 持续集成
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在 `windows-latest` 上自动构建 `advance_control.asi`、编译并运行 `tests/` 下的 CTest、生成并校验发布包，最后把 ZIP 包作为 `advance_control-package` artifact 上传。
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在 `windows-latest` 上自动构建 `advance_control.asi`、编译并运行 `tests/` 下的 CTest、生成并校验发布包，最后把 ZIP 包作为 `advance_control-package` artifact 上传。推送匹配 `v*` 的标签时，还会发布一个 GitHub Release，并附带 `advance_control-<版本号>-windows-x64.zip`。
+
+## 已知问题
+
+- 提示中的按键图标不准确。
 
 ## 来源与许可
 

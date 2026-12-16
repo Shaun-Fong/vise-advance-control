@@ -3,6 +3,7 @@ name: Build and test
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -82,3 +83,61 @@ jobs:
           name: advance_control-package
           path: build/package
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: advance_control-package
+          path: release
+
+      - name: Create release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          archive="advance_control-${version}-windows-x64.zip"
+          cd release
+          zip -r "../${archive}" plugins
+
+      - name: Verify release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="advance_control-${GITHUB_REF_NAME#v}-windows-x64.zip"
+          entries="$(unzip -Z1 "$archive")"
+          for file in \
+            plugins/advance_control.asi \
+            plugins/advance_control.ini \
+            plugins/advance_control/keymap.ini \
+            plugins/advance_control/keymap.template.ini \
+            plugins/advance_control/keymap.template-ZHC.ini; do
+            grep -Fqx "$file" <<<"$entries" || { echo "Missing $file in $archive"; exit 1; }
+          done
+          grep -Eq '^plugins/advance_control/icon/.+\.png$' <<<"$entries" || { echo "Missing icons in $archive"; exit 1; }
+          echo "Release archive ready: $archive"
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          archive="advance_control-${version}-windows-x64.zip"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$archive" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" "$archive" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "advance_control ${version}" \
+              --generate-notes
+          fi

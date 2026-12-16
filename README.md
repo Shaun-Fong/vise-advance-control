@@ -192,7 +192,6 @@ The plugin resolves its data directory relative to the ASI: `advance_control.ini
 
 ## Known Issues
 
-- The key icons shown in prompts are inaccurate.
 - Some missions may not be controllable with the mouse. For example, in the boat-cleaning mission, native 1:1 mouse aim (`NativeAim`) does not hook the right stick, so you can only use the right-stick mapping keys (`I`/`J`/`K`/`L` by default) to move the right stick and adjust the water gun.
 
 ## Origin and License

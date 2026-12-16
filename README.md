@@ -54,4 +54,4 @@ ctest --test-dir build-zhc\tests -C Release --output-on-failure
 
 本仓库的插件源码及共享依赖从 [Shaun-Fong/VISE](https://github.com/Shaun-Fong/VISE) 的提交 `0c7295f`（advance_control 0.17.25）导入。
 
-VISE 代码以 MIT 许可证发布，见 [LICENSE](LICENSE)；MinHook 使用 BSD-2-Clause 许可证，见 [custom-plugins/third_party/minhook/LICENSE.txt](custom-plugins/third_party/minhook/LICENSE.txt)。
+本仓库代码以 GNU General Public License v3.0（GPL-3.0）发布，见 [LICENSE](LICENSE)。MinHook 使用 BSD-2-Clause 许可证，见 [custom-plugins/third_party/minhook/LICENSE.txt](custom-plugins/third_party/minhook/LICENSE.txt)。

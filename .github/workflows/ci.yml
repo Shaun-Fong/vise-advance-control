@@ -71,6 +71,12 @@ jobs:
           if ($ini -notmatch '(?m)^\s*enabled=1\s*$') {
             throw 'Packaged advance_control.ini must enable the plugin (enabled=1)'
           }
+          $sourceKeymap = 'advance_control/keymap.ini'
+          $packagedKeymap = "$root/plugins/advance_control/keymap.ini"
+          if ((Get-FileHash -LiteralPath $sourceKeymap -Algorithm SHA256).Hash -ne
+              (Get-FileHash -LiteralPath $packagedKeymap -Algorithm SHA256).Hash) {
+            throw 'Packaged keymap.ini does not match advance_control/keymap.ini'
+          }
           $icons = @(Get-ChildItem -LiteralPath "$root/plugins/advance_control/icon" -Filter '*.png' -File)
           if ($icons.Count -lt 1) {
             throw 'No icon files staged in plugins/advance_control/icon'

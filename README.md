@@ -32,7 +32,7 @@ Advance Control is configured with plain-text INI files. No build step is needed
 ├── advance_control.asi
 ├── advance_control.ini              # main switches (next to the ASI)
 └── advance_control/
-    ├── keymap.ini                   # your key bindings
+    ├── keymap.ini                   # shipped default mappings; edit as needed
     ├── keymap.template.ini          # English reference template
     ├── keymap.template-ZHC.ini      # Chinese reference template
     └── icon/                        # key icon PNGs (92 shipped)
@@ -59,7 +59,7 @@ Open the VISE in-game extension menu with `F4` to toggle Advanced Control or rel
 
 ### Key bindings: `keymap.ini`
 
-`keymap.ini` maps keyboard and mouse input to a virtual Xbox controller, with a separate table for each state. The package ships a copy of the English template as `keymap.ini`. Mouse, trigger, stick, menu, and phone defaults are pre-filled; gameplay button rows are intentionally left blank for you to fill in.
+`keymap.ini` maps keyboard and mouse input to a virtual Xbox controller, with a separate table for each state. The package ships the fixed default `advance_control/keymap.ini`, with gameplay bindings already filled in and ready to edit. The English and Chinese templates remain available as clean references.
 
 Basic syntax:
 
@@ -128,7 +128,7 @@ For state-detection details, radio/phone rules, diagnostics, and complete behavi
 
 | Path | Description |
 |---|---|
-| `advance_control/` | Plugin source, English/Chinese keymap templates, runtime icons, packaging default config, tools, and full documentation |
+| `advance_control/` | Plugin source, fixed default keymap, English/Chinese keymap templates, runtime icons, packaging default config, tools, and full documentation |
 | `custom-plugins/player_state.hpp` | Shared player-state library (header-only) |
 | `custom-plugins/third_party/minhook/` | MinHook x64 API hooking library (BSD-2-Clause; see its `LICENSE.txt`) |
 | `custom-plugins/CMakeLists.txt` | Standalone build script (target `advance_control_asi`) |
@@ -178,7 +178,7 @@ The default staging directory is `build\package`:
 ```text
 build\package\plugins\advance_control.asi
 build\package\plugins\advance_control.ini          # enabled=1 by default
-build\package\plugins\advance_control\keymap.ini    # default key mapping (English template)
+build\package\plugins\advance_control\keymap.ini    # fixed default mapping (advance_control\keymap.ini)
 build\package\plugins\advance_control\keymap.template.ini
 build\package\plugins\advance_control\keymap.template-ZHC.ini
 build\package\plugins\advance_control\icon\*.png    # 92 runtime icons

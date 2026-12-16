@@ -68,6 +68,7 @@ Thumbs.db
 
 # Runtime files written next to advance_control.asi / its data folder
 keymap.ini
+!advance_control/keymap.ini
 advance_control.ini
 advance_control-keymap.ini
 advance_control-keymap.txt

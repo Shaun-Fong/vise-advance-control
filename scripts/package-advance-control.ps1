@@ -3,6 +3,7 @@ param(
     [string]$PluginPath,
     [string]$StageDir,
     [string]$ConfigTemplate,
+    [string]$DefaultKeymap,
     [string]$EnglishTemplate,
     [string]$ChineseTemplate,
     [string]$IconsDir
@@ -15,6 +16,7 @@ $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if (-not $PluginPath) { $PluginPath = Join-Path $repoRoot 'custom-plugins\advance_control.asi' }
 if (-not $StageDir) { $StageDir = Join-Path $repoRoot 'build\package' }
 if (-not $ConfigTemplate) { $ConfigTemplate = Join-Path $repoRoot 'advance_control\advance_control.default.ini' }
+if (-not $DefaultKeymap) { $DefaultKeymap = Join-Path $repoRoot 'advance_control\keymap.ini' }
 if (-not $EnglishTemplate) { $EnglishTemplate = Join-Path $repoRoot 'advance_control\keymap.template.ini' }
 if (-not $ChineseTemplate) { $ChineseTemplate = Join-Path $repoRoot 'advance_control\keymap.template-ZHC.ini' }
 if (-not $IconsDir) { $IconsDir = Join-Path $repoRoot 'advance_control\icon' }
@@ -30,6 +32,7 @@ function Resolve-InputFile {
 
 $plugin = Resolve-InputFile $PluginPath 'built ASI plugin'
 $config = Resolve-InputFile $ConfigTemplate 'default config template'
+$defaultKeymap = Resolve-InputFile $DefaultKeymap 'default keymap'
 $english = Resolve-InputFile $EnglishTemplate 'English keymap template'
 $chinese = Resolve-InputFile $ChineseTemplate 'Chinese keymap template'
 
@@ -67,7 +70,7 @@ Copy-Item -LiteralPath $plugin -Destination (Join-Path $pluginsDir 'advance_cont
 # Runtime configuration lives next to advance_control.asi.
 Copy-Item -LiteralPath $config -Destination (Join-Path $pluginsDir 'advance_control.ini')
 # Runtime data lives under plugins\advance_control\ relative to the ASI directory.
-Copy-Item -LiteralPath $english -Destination (Join-Path $dataDir 'keymap.ini')
+Copy-Item -LiteralPath $defaultKeymap -Destination (Join-Path $dataDir 'keymap.ini')
 Copy-Item -LiteralPath $english -Destination (Join-Path $dataDir 'keymap.template.ini')
 Copy-Item -LiteralPath $chinese -Destination (Join-Path $dataDir 'keymap.template-ZHC.ini')
 foreach ($icon in $icons) {
@@ -96,11 +99,16 @@ $stagedIcons = @(Get-ChildItem -LiteralPath $iconDir -Filter '*.png' -File)
 if ($stagedIcons.Count -ne $icons.Count) {
     throw "Icon copy count mismatch: $($stagedIcons.Count) != $($icons.Count)"
 }
+$keymapHash = (Get-FileHash -LiteralPath $defaultKeymap -Algorithm SHA256).Hash
+$stagedKeymapHash = (Get-FileHash -LiteralPath (Join-Path $dataDir 'keymap.ini') -Algorithm SHA256).Hash
+if ($keymapHash -ne $stagedKeymapHash) {
+    throw "Packaged keymap.ini does not match default keymap: $defaultKeymap"
+}
 
 Write-Host "Package ready: $stageFull"
 Write-Host "  plugins\advance_control.asi"
 Write-Host "  plugins\advance_control.ini (enabled=1)"
-Write-Host "  plugins\advance_control\keymap.ini (default English mapping)"
+Write-Host "  plugins\advance_control\keymap.ini (fixed default from advance_control\keymap.ini)"
 Write-Host "  plugins\advance_control\keymap.template.ini"
 Write-Host "  plugins\advance_control\keymap.template-ZHC.ini"
 Write-Host "  plugins\advance_control\icon\ ($($stagedIcons.Count) PNG icons)"

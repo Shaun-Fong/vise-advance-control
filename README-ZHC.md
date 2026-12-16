@@ -32,7 +32,7 @@ Advance Control 使用纯文本 INI 文件配置，修改按键不需要重新�
 ├── advance_control.asi
 ├── advance_control.ini              # 主开关（与 ASI 同目录）
 └── advance_control/
-    ├── keymap.ini                   # 你的按键映射
+    ├── keymap.ini                   # 自带默认映射，可自行修改
     ├── keymap.template.ini          # 英文参考模板
     ├── keymap.template-ZHC.ini      # 中文参考模板
     └── icon/                        # 按键图标 PNG（自带 92 张）
@@ -59,7 +59,7 @@ Advance Control 使用纯文本 INI 文件配置，修改按键不需要重新�
 
 ### 按键映射：`keymap.ini`
 
-`keymap.ini` 把键盘和鼠标输入映射为虚拟 Xbox 手柄输入，每个状态使用一张独立的表。发布包里的 `keymap.ini` 是英文模板的副本：鼠标视角、扳机、摇杆、菜单和手机部分已经填好默认值，各玩法状态的按钮行有意留空，方便你按自己的习惯填写。
+`keymap.ini` 把键盘和鼠标输入映射为虚拟 Xbox 手柄输入，每个状态使用一张独立的表。发布包里的 `keymap.ini` 直接使用仓库固定的默认配置 `advance_control/keymap.ini`，已经填好一套可直接使用的按键映射，可按自己的习惯继续修改；英文和中文模板仍作为干净的参考模板保留。
 
 基本语法：
 
@@ -128,7 +128,7 @@ RSDown = S
 
 | 路径 | 内容 |
 |---|---|
-| `advance_control/` | 插件自有源码、中英双语按键映射模板、运行时图标、发布包默认配置、工具与完整说明 |
+| `advance_control/` | 插件自有源码、固定默认按键映射、中英双语按键映射模板、运行时图标、发布包默认配置、工具与完整说明 |
 | `custom-plugins/player_state.hpp` | 玩家状态共享库（header-only） |
 | `custom-plugins/third_party/minhook/` | MinHook x64 API 钩子（BSD-2-Clause，见其 `LICENSE.txt`） |
 | `custom-plugins/CMakeLists.txt` | 独立构建脚本（目标 `advance_control_asi`） |
@@ -178,7 +178,7 @@ pwsh -NoProfile -File scripts\package-advance-control.ps1
 ```text
 build\package\plugins\advance_control.asi
 build\package\plugins\advance_control.ini          # 默认 enabled=1
-build\package\plugins\advance_control\keymap.ini    # 默认按键映射（英文模板）
+build\package\plugins\advance_control\keymap.ini    # 固定默认映射（advance_control\keymap.ini）
 build\package\plugins\advance_control\keymap.template.ini
 build\package\plugins\advance_control\keymap.template-ZHC.ini
 build\package\plugins\advance_control\icon\*.png    # 92 张运行时图标

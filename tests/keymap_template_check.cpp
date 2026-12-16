@@ -1,4 +1,4 @@
-// Check that both shipped keymap templates (English and Chinese) parse and keep the expected defaults.
+// Check the shipped keymap templates (English/Chinese) and the fixed default keymap.
 #include <windows.h>
 
 #include <cstddef>
@@ -70,8 +70,9 @@ int wmain() {
     const TemplateResult english = check_template(L"advance_control\\keymap.template.ini", "english");
     const TemplateResult chinese =
         check_template(L"advance_control\\keymap.template-ZHC.ini", "chinese");
+    const TemplateResult shipped = check_template(L"advance_control\\keymap.ini", "default");
     const bool same_bindings = english.bindings == chinese.bindings;
     std::printf("bindings english=%zu chinese=%zu same=%d\n", english.bindings, chinese.bindings,
                 same_bindings ? 1 : 0);
-    return (english.ok && chinese.ok && same_bindings) ? 0 : 1;
+    return (english.ok && chinese.ok && shipped.ok && same_bindings) ? 0 : 1;
 }

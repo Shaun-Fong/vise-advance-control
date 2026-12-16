@@ -431,6 +431,7 @@ void poll_keymap_state(bool allow_radio_enter) {
     if (state_ok) {
         // 菜单里的状态行已经移除；映射状态或玩家状态文字变化时在游戏里弹 GameUI toast。
         // 开头附映射状态在 keymap.ini 里的段名（如 [on_foot] / [menu] / [phone]）。
+        // 状态 toast 仅在 debug=1 时发送（见 gameui_note_state_text 的 debug 门控）。
         gameui_note_state_text(ac_keymap::state_key(next), compact_player_state(st));
     }
 }
@@ -557,7 +558,7 @@ std::string process_image_name(DWORD pid) {
 
 // 诊断文件表头的第一行。版本变了就把旧日志清掉重写：一直往旧文件追加的话，
 // 表头会永远停在装第一版时的版本号上，看日志的人会以为跑的还在老版本。
-constexpr char kDiagHeader[] = "# advance_control 0.17.25";
+constexpr char kDiagHeader[] = "# advance_control 0.17.26";
 
 void write_keymap_diag(const char* reason) {
     if (!g_rt.debug.load(std::memory_order_relaxed)) {
@@ -668,13 +669,13 @@ void write_keymap_diag(const char* reason) {
                    "#     实体的模型等于手机模型（0.17.18）；手机模型/手持模型/搬运模型是原始 64 位模型哈希。\n"
                    "#     手机任务/相机/道具/旧原生任一为真都走 [phone]。\n"
                    "#     同一手机任务传 TRUE 的宽松诊断只在和 FALSE 不同时显示为“任务宽松=1”。\n"
-                   "#     状态文字变化会发 GameUI toast（Toast 显示的正是这段文字）\n"
+                   "#     状态文字变化会发 GameUI toast（仅 debug=1；Toast 显示的正是这段文字）\n"
                    "# phone: 手机 home 对象追踪（0.17.7 起判断手机 UI 是否打开；0.17.16 起 [phone]\n"
                    "#        还包含手机任务拿在手上；0.17.17 加入手机相机；0.17.18 加入手机道具模型匹配）\n"
                    "#        hooks=1 已接管注册/注销\n"
                    "#        ui=1 表示 phone home 已注册（手机界面打开）home=该对象 calls=register/unregister 次数\n"
-                   "# gameui: 状态变化 toast 所用的 VISE GameUI 桥 api=已定位的表地址 available=1 可用\n"
-                   "#         toasts=成功发送次数 fails=发送失败次数\n"
+                   "# gameui: 状态变化 toast 所用的 VISE GameUI 桥（仅 debug=1 启用）api=已定位的表地址\n"
+                   "#         available=1 可用；toasts=成功发送次数 fails=发送失败次数\n"
                    "# gmenu: 游戏菜单检测（open=1 才切 [menu]）show=系统光标可见 inside=光标在游戏窗口内\n"
                    "#        fg_ours=前台窗口属于本进程 state_ok=ECS 玩家状态读到了\n"
                    "#        cam_stall=相机更新停了（暂停/菜单）cam_idle=距上次相机更新的毫秒数\n"
@@ -1149,7 +1150,7 @@ void load_keymap_file() {
 }
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
-    if (vise::fill_info(info, "advance_control", "0.17.25", "ShaunFong") != VISE_OK) {
+    if (vise::fill_info(info, "advance_control", "0.17.26", "ShaunFong") != VISE_OK) {
         return VISE_ERR_INVALID_ARG;
     }
     vise::Host api(host);
@@ -1195,8 +1196,11 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     // 手机 UI 判定：钩住 phone home 的注册/注销入口。core 的钩子先于插件加载，
     // 这里用 MinHook 套在 core 的 E9 上即可（游戏还没映射时由 tick 继续重试）。
     install_phone_hooks();
-    // 状态 toast：VISE core 在加载插件前已经初始化 GameUI 桥，这里直接定位它的表。
-    install_gameui_bridge();
+    // 状态 toast：仅在 debug=1 时启用。VISE core 在加载插件前已经初始化 GameUI 桥，
+    // 这里直接定位它的表；debug=0 不扫描桥，也不发送状态 toast。
+    if (g_rt.debug.load(std::memory_order_relaxed)) {
+        install_gameui_bridge();
+    }
     if (g_rt.icon_block.load(std::memory_order_relaxed)) {
         log("图标: 高级控制已开启，启动即接管启动器图标；按键图标按 %s 里的图片替换"
             "（文件名 = keymap 里该按钮的第一个键，如 E.png；没有图的按钮保持原版图标）",

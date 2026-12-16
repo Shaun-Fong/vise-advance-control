@@ -99,7 +99,7 @@ struct Runtime {
     vise_handle_t tick_handle{};
 
     std::atomic<bool> block{false};
-    // 0（默认）= 不输出任何日志/诊断/trace/dump；只有 ini 里 debug=1 才全开。
+    // 0（默认）= 不输出任何日志/诊断/trace/dump，也不发送状态 toast；只有 ini 里 debug=1 才全开。
     std::atomic<bool> debug{false};
     std::atomic<int> pending{0};  // 1 = 请求开启，-1 = 请求关闭（菜单回调在渲染线程）
     // 图标屏蔽（菜单开关已移除）：跟随 enabled —— 高级控制一开就生效。变量保留给图标代码用。
@@ -378,8 +378,9 @@ std::string compact_player_state(const vise_ps::PlayerState& st);
 
 // GameUI 原生桥（ac_gameui.cpp）：从现有 vise_core.dll 定位已初始化的
 // vise_gameui_api_v1 表，在 script tick 线程用 notice_show(toast) 播报状态变化。
-// mapping_key 是 keymap.ini 的当前状态段名（on_foot/menu/phone…），文本以
-// "[<mapping_key>] 状态：…" 开头，让 toast 直接显示当前用的映射表。
+// 仅 debug=1 时启用（debug=0 不定位桥也不发送）；mapping_key 是 keymap.ini 的
+// 当前状态段名（on_foot/menu/phone…），文本以 "[<mapping_key>] 状态：…" 开头，
+// 让 toast 直接显示当前用的映射表。
 bool install_gameui_bridge();
 void uninstall_gameui_bridge();
 void gameui_note_state_text(const char* mapping_key, const std::string& compact_state);

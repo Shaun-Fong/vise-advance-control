@@ -54,3 +54,17 @@ target_include_directories(advance_game_menu_test PRIVATE
     "${AC_ROOT}/custom-plugins/third_party/minhook/src")
 add_test(NAME game_menu_direct COMMAND advance_game_menu_test direct)
 add_test(NAME game_menu_fallback COMMAND advance_game_menu_test fallback)
+
+# gameui_test.cpp 直接包含 ac_gameui.cpp 以访问文件内匿名命名空间的桥/缓存，
+# 注入假 GameUI 表验证状态 toast 的 debug 门控，不增加生产导出。
+add_executable(advance_gameui_test gameui_test.cpp)
+target_compile_features(advance_gameui_test PRIVATE cxx_std_20)
+target_include_directories(advance_gameui_test PRIVATE
+    "${AC_ROOT}/advance_control"
+    "${AC_ROOT}/sdk/include"
+    "${AC_ROOT}/core/include"
+    "${AC_ROOT}/custom-plugins"
+    "${AC_ROOT}/custom-plugins/third_party/minhook/include"
+    "${AC_ROOT}/custom-plugins/third_party/minhook/src")
+target_link_libraries(advance_gameui_test PRIVATE user32)
+add_test(NAME gameui COMMAND advance_gameui_test)

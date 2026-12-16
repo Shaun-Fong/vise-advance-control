@@ -5,6 +5,8 @@
 // make_game_ui_api(g_game_ui) 填好全局表，我们在 vise_core.dll 的数据区里找到
 // 这张已初始化的 vise_gameui_api_v1 表，再在 script tick 线程调用它的
 // notice_show(toast)。这样插件热重载、晚加载都不依赖 core 里保存的函数指针。
+// 0.17.26 起状态 toast 只在 advance_control.ini 的 debug=1 时启用：debug=0（默认）
+// 不定位桥也不发送，保持游戏内无额外提示。
 
 #include "ac_common.hpp"
 
@@ -227,6 +229,9 @@ std::string clip_utf8(const std::string& text) {
 }
 
 bool send_toast(const std::string& raw_text) {
+    if (!g_rt.debug.load(std::memory_order_relaxed)) {
+        return false;
+    }
     const vise_gameui_api_v1* api = g_gameui_api.load(std::memory_order_acquire);
     if (api == nullptr || api->notice_show == nullptr) {
         return false;

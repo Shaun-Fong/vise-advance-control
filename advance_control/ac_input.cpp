@@ -476,6 +476,15 @@ UINT WINAPI detour_get_raw_input_buffer(PRAWINPUT data, PUINT size, UINT header)
 // 之后依次是 buttons(u16)/LT/RT/LX/LY/RX/RY）。
 void apply_keymap_state(void* state) {
     const ac_keymap::PadFrame pad = ac_keymap::frame();
+    // 地图的 input_icons.gfx 请求早于 MapInputHandler::update。合成 View(M) 的
+    // 上升沿先给图标一个短时 [menu] 提示；即使这一帧 pad 为空（只是松开），
+    // 也要更新边沿状态，否则下一次按下会被漏掉。
+    static std::atomic<bool> view_down{false};
+    const bool view_now = (pad.buttons & 0x0020u) != 0;
+    const bool view_was_down = view_down.exchange(view_now, std::memory_order_relaxed);
+    if (view_now && !view_was_down) {
+        map_note_view_press();
+    }
     if (pad.empty() || state == nullptr) {
         return;
     }

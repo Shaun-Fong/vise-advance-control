@@ -505,8 +505,16 @@ bool install_map_hooks();
 void uninstall_map_hooks();
 std::string map_diag_text();
 
-// 地图输入处理器纯只读判定（ac_game_menu.cpp）：handler 的 vtable/active/binding、
-// MapCam 控件可见性，以及最近一次 update 是否在 250ms 内。给 ac_map.cpp 和单测共用。
+// 地图打开时游戏会先请求 input_icons.gfx，之后才更新 MapInputHandler；只靠后者
+// 会让影片按上一个状态烤好。合成手柄的 View 上升沿先武装一个短时图标提示，
+// 让 icon_effective_state() 在这段时间按 [menu] 取图；真实地图 update 捕获或超时后失效。
+void map_note_view_press();
+bool game_menu_map_icon_hint();
+
+// 地图输入处理器纯只读判定（ac_game_menu.cpp）：instance 只认对象类型（vtable）；
+// active 再要求最近一次 update 在 250ms 内，供菜单状态在图标查询前立即切换；
+// bound/visible 额外要求 active/binding 和 MapCam 控件可见，供诊断与单测使用。
+bool map_input_handler_instance(std::uintptr_t image_base, std::uintptr_t handler);
 bool map_input_handler_bound(std::uintptr_t image_base, std::uintptr_t handler);
 bool map_input_handler_visible(std::uintptr_t image_base, std::uintptr_t handler);
 bool map_input_handler_active(std::uintptr_t image_base, std::uintptr_t handler,

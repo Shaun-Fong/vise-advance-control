@@ -135,7 +135,7 @@ For state-detection details, radio/phone rules, diagnostics, and complete behavi
 | Build output under `custom-plugins/` | `advance_control.asi` |
 | `sdk/include/` | VISE plugin ABI headers |
 | `core/include/vise/game_ui.hpp` | VISE GameUI native bridge ABI header |
-| `tests/` | Offline unit tests (keymap, keymap templates, player_state, radio_guard, game_menu including map detection, gameui) |
+| `tests/` | Offline unit tests (keymap, keymap templates, player_state, radio_guard, game_menu including map detection and the View-press early icon hint, gameui) |
 | `scripts/package-advance-control.ps1` | Stages the distributable package (`plugins/...`) |
 
 ## Build
@@ -161,7 +161,7 @@ cmake --build build-zhc\tests --config Release
 ctest --test-dir build-zhc\tests -C Release --output-on-failure
 ```
 
-Offline coverage includes: `keymap` parsing and hot reload, English/Chinese keymap template validation, `player_state` classification and phone state, `radio_guard` menu protection, `game_menu` HUD Screen Table / Out-of-Play flag / MapInputHandler map-detection reads (direct and fallback paths), and the `debug` gating of `gameui` state toasts (`debug=0` suppresses them; `debug=1` sends them and cancels the previous toast).
+Offline coverage includes: `keymap` parsing and hot reload, English/Chinese keymap template validation, `player_state` classification and phone state, `radio_guard` menu protection, `game_menu` HUD Screen Table / Out-of-Play flag / MapInputHandler map-detection reads (direct and fallback paths), and the `debug` gating of `gameui` state toasts (`debug=0` suppresses them; `debug=1` sends them and cancels the previous toast). The `gameui` test also covers locating/validating a v1 table that VISE 0.7.1 extended in place (larger `size`, same version), and the `game_menu` test covers switching to `menu` as soon as the map input handler updates without waiting for the MapCam widget to become visible, plus the View-press early map icon hint (arming, state gating, and clearing on real map update/uninstall).
 
 The standalone repository keeps only the plugin sources, the build target, and offline unit tests. The `camtest`, offline host, and other live-game/integration fixtures mentioned in `advance_control/README.md` are not included in this repository.
 

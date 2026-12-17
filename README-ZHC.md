@@ -161,7 +161,7 @@ cmake --build build-zhc\tests --config Release
 ctest --test-dir build-zhc\tests -C Release --output-on-failure
 ```
 
-离线测试覆盖：`keymap` 解析与热重载、英文/中文 keymap 模板完整性、`player_state` 分类与手机状态、`radio_guard` 菜单保护、`game_menu` 的 HUD Screen Table / Out-of-Play 标志 / MapInputHandler 地图判定读取（direct 和 fallback 两条路径），以及 `gameui` 状态 toast 的 `debug` 门控（`debug=0` 不发送、`debug=1` 发送并取消上一条）。
+离线测试覆盖：`keymap` 解析与热重载、英文/中文 keymap 模板完整性、`player_state` 分类与手机状态、`radio_guard` 菜单保护、`game_menu` 的 HUD Screen Table / Out-of-Play 标志 / MapInputHandler 地图判定读取（direct 和 fallback 两条路径），以及 `gameui` 状态 toast 的 `debug` 门控（`debug=0` 不发送、`debug=1` 发送并取消上一条；兼容 VISE 0.7.1 原地扩展的 v1 表：`size` 更大但版本仍为 1），`game_menu` 还验证 MapInputHandler 一更新就切 `[menu]`、不等 MapCam 控件可见，以及合成 View 上升沿的提前地图图标提示（武装、状态门控、真实地图 update/卸载时清除）。
 
 独立仓库只保留插件源码、构建目标和离线单元测试；`advance_control/README.md` 中提到的 `camtest`、离线宿主等实机/集成夹具没有包含在本仓库中。
 

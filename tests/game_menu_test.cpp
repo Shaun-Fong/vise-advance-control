@@ -1,6 +1,6 @@
 // Offline unit tests for ac_game_menu.cpp/ac_map.cpp: fake HUD Screen Table,
-// Out-of-Play flags, MapInputHandler map detection, base discovery, and MinHook
-// chaining over existing E9 hooks.
+// Out-of-Play flags, MapInputHandler map detection, the View-press early map icon
+// hint, base discovery, and MinHook chaining over existing E9 hooks.
 
 #include <Windows.h>
 
@@ -384,6 +384,11 @@ int main(int argc, char** argv) {
 
     auto* map_handler = fake.memory + kMapHandlerOff;
     auto* map_widget = fake.memory + kMapWidgetOff;
+    check(map_input_handler_instance(fake.image_base,
+                                     reinterpret_cast<std::uintptr_t>(map_handler)),
+          "map handler instance recognizes vtable");
+    check(!map_input_handler_instance(fake.image_base, 0x10),
+          "map handler instance rejects invalid pointer");
     check(map_input_handler_bound(fake.image_base,
                                   reinterpret_cast<std::uintptr_t>(map_handler)),
           "map handler bound");
@@ -403,6 +408,13 @@ int main(int argc, char** argv) {
                                     0ull, 1000ull),
           "map handler never updated");
 
+    put<std::uint32_t>(map_widget + kMapWidgetFlagsOff, 0x400u);
+    check(map_input_handler_active(fake.image_base,
+                                   reinterpret_cast<std::uintptr_t>(map_handler),
+                                   1000ull, 1250ull),
+          "map active ignores widget visibility");
+    put<std::uint32_t>(map_widget + kMapWidgetFlagsOff, 0);
+
     put<std::uint64_t>(map_handler, 0x10);
     check(!map_input_handler_bound(fake.image_base,
                                    reinterpret_cast<std::uintptr_t>(map_handler)),
@@ -413,6 +425,10 @@ int main(int argc, char** argv) {
     check(!map_input_handler_bound(fake.image_base,
                                    reinterpret_cast<std::uintptr_t>(map_handler)),
           "map handler inactive");
+    check(map_input_handler_active(fake.image_base,
+                                   reinterpret_cast<std::uintptr_t>(map_handler),
+                                   1000ull, 1250ull),
+          "map active ignores handler active flag");
     put<std::uint8_t>(map_handler + kMapHandlerActiveOff, 1);
     put<std::uint64_t>(map_handler + kMapHandlerBindingOff, 0x10);
     check(!map_input_handler_bound(fake.image_base,
@@ -465,6 +481,30 @@ int main(int argc, char** argv) {
                                     reinterpret_cast<std::uintptr_t>(map_handler)),
           "map handler restored");
 
+    ac_keymap::set_state(ac_keymap::State::OnFoot);
+    g_rt.menu_visible.store(false, std::memory_order_relaxed);
+    check(!game_menu_map_icon_hint(), "map icon hint starts inactive");
+    g_rt.menu_visible.store(true, std::memory_order_relaxed);
+    map_note_view_press();
+    check(!game_menu_map_icon_hint(), "VISE menu view press does not arm map icon hint");
+    g_rt.menu_visible.store(false, std::memory_order_relaxed);
+    for (auto state : {ac_keymap::State::Menu, ac_keymap::State::Phone,
+                       ac_keymap::State::Radio}) {
+        ac_keymap::set_state(state);
+        map_note_view_press();
+        check(!game_menu_map_icon_hint(),
+              "non-gameplay state view press does not arm map icon hint");
+    }
+    ac_keymap::set_state(ac_keymap::State::OnFoot);
+    map_note_view_press();
+    check(game_menu_map_icon_hint(), "gameplay view press arms map icon hint");
+    ac_keymap::set_state(ac_keymap::State::Menu);
+    check(!game_menu_map_icon_hint(),
+          "menu state bypasses the early map icon hint");
+    ac_keymap::set_state(ac_keymap::State::OnFoot);
+    check(game_menu_map_icon_hint(),
+          "map icon hint resumes while gameplay state is still current");
+
     const bool map_code_ok = setup_map_code(fake);
     check(map_code_ok, "map hook code pages setup");
     if (map_code_ok) {
@@ -491,18 +531,26 @@ int main(int argc, char** argv) {
             check(game_menu_map_open(), "update hook detects open map");
             check(ac_keymap::state() == ac_keymap::State::Menu,
                   "update hook switches keymap to menu without tick");
+            check(!game_menu_map_icon_hint(),
+                  "real map update clears the early icon hint");
             const std::string diag = map_diag_text();
             check(diag.find("hooks=1") != std::string::npos,
                   "map diag reports hooks installed");
             check(diag.find("calls=1/0/0/0") != std::string::npos,
                   "map diag counts update call");
+            check(diag.find("sw=1") != std::string::npos,
+                  "map diag counts state switch");
+            check(diag.find("hint=0 arms=1") != std::string::npos,
+                  "map diag reports early icon hint activity");
 
+            // 地图开始查询图标时 MapCam 控件往往还没标记可见。状态必须已经切到
+            // [menu]，不能再等可见性，否则游戏会按 on_foot 取错前几个图标。
             put<std::uint32_t>(map_widget + kMapWidgetFlagsOff, 0x400u);
             ac_keymap::set_state(ac_keymap::State::OnFoot);
             update_fn(handler);
-            check(!game_menu_map_open(), "hidden map widget is not open");
-            check(ac_keymap::state() == ac_keymap::State::OnFoot,
-                  "hidden map widget leaves keymap unchanged");
+            check(game_menu_map_open(), "hidden map widget still counts as open");
+            check(ac_keymap::state() == ac_keymap::State::Menu,
+                  "update hook switches to menu while widget is still hidden");
             put<std::uint32_t>(map_widget + kMapWidgetFlagsOff, 0);
 
             g_rt.menu_visible.store(true, std::memory_order_relaxed);
@@ -533,9 +581,13 @@ int main(int argc, char** argv) {
             bind_fn(handler);
             dtor_fn(handler, 0);
             check(!game_menu_map_open(), "destructor hook clears live map handler");
+            ac_keymap::set_state(ac_keymap::State::OnFoot);
+            map_note_view_press();
+            check(game_menu_map_icon_hint(), "view press re-arms map icon hint");
         }
         uninstall_map_hooks();
         check(!map_hooks_active(), "map hooks inactive after uninstall");
+        check(!game_menu_map_icon_hint(), "uninstall clears the early map icon hint");
 
         // On Vodka, Larp's mapmouse writes E9 jumps at these same entries before
         // VISE plugins load. Verify MinHook chains on an existing E9 without

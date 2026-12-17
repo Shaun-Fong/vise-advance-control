@@ -568,7 +568,7 @@ std::string process_image_name(DWORD pid) {
 
 // 诊断文件表头的第一行。版本变了就把旧日志清掉重写：一直往旧文件追加的话，
 // 表头会永远停在装第一版时的版本号上，看日志的人会以为跑的还在老版本。
-constexpr char kDiagHeader[] = "# advance_control 0.17.27";
+constexpr char kDiagHeader[] = "# advance_control 1.0.4";
 
 void write_keymap_diag(const char* reason) {
     if (!g_rt.debug.load(std::memory_order_relaxed)) {
@@ -686,6 +686,7 @@ void write_keymap_diag(const char* reason) {
                    "#        ui=1 表示 phone home 已注册（手机界面打开）home=该对象 calls=register/unregister 次数\n"
                    "# gameui: 状态变化 toast 所用的 VISE GameUI 桥（仅 debug=1 启用）api=已定位的表地址\n"
                    "#         available=1 可用；toasts=成功发送次数 fails=发送失败次数\n"
+                   "#         0.17.28 起兼容 VISE 在 v1 结构尾部追加字段（只要求 size 不小于插件所用结构）\n"
                    "# gmenu: 游戏菜单检测（open=1 才切 [menu]）show=系统光标可见 inside=光标在游戏窗口内\n"
                    "#        fg_ours=前台窗口属于本进程 state_ok=ECS 玩家状态读到了\n"
                    "#        cam_stall=相机更新停了（暂停/菜单）cam_idle=距上次相机更新的毫秒数\n"
@@ -694,6 +695,7 @@ void write_keymap_diag(const char* reason) {
                    "#        oop=Out-of-Play 暂停/前端标志掩码（0.17.25，任一非零也算菜单）：\n"
                    "#            bit0 front end, bit1 user pause, bit2 menu pause, bit3 system pause,\n"
                    "#            bit4 extra pause, bit5 modal/alert screen\n"
+                   "#        map=1 地图输入处理器在跑（0.17.27 起也作为菜单信号）\n"
                    "# hooks: ok=输入钩子装上 failed=装失败 msgs=窗口消息过滤器装上 menu_mod=认出菜单模块\n"
                    "#        menu_vis=菜单自己说它开着（开着时所有输入都放行，HUD 与菜单都能正常操作）\n"
                    "# input: kb=键盘 API 调用总次数 kb_block=其中被挡掉的次数（都 0 = 游戏根本没读键盘）\n"
@@ -719,6 +721,12 @@ void write_keymap_diag(const char* reason) {
                    "# 0.17.24 起电台状态摇杆优先：bind: 行里被同键摇杆占用的按钮键后标 (摇杆占用)，\n"
                    "#   这些键不再触发按钮、不计入 stat:，图标按键也跳过它们（DpadLeft 始终保留）\n"
                    "# 0.17.25 起 Out-of-Play 暂停/前端标志非零也立即按菜单切换状态表，gmenu: 多 oop= 掩码\n"
+                   "# 0.17.27 起增加地图输入处理器热路径钩子；0.17.28 起 update 入口即切 [menu]\n"
+                   "#           map: 行给出 hooks/mh/base/handler/age/open/calls，0.17.28 多 sw=（切 [menu] 次数）\n"
+                   "#           0.17.29 多 hint=/arms=（合成 View 按下后的提前 menu 图标提示）\n"
+                   "# 0.17.28 起 GameUI 表兼容 VISE 在 v1 尾部追加字段（size 可大于插件本地结构）\n"
+                   "# 0.17.29 起合成 View 上升沿先给图标短时 [menu] 提示，覆盖 input_icons.gfx 早于\n"
+                   "#           MapInputHandler::update 的请求/烘制，避免地图影片按上一个玩法状态取图\n"
                    "# 最新的一块在最下面；文件超过 1 MB 会自动清空重写\n",
                    file);
     }
@@ -1168,7 +1176,7 @@ void load_keymap_file() {
 }
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
-    if (vise::fill_info(info, "advance_control", "0.17.27", "ShaunFong") != VISE_OK) {
+    if (vise::fill_info(info, "advance_control", "1.0.4", "ShaunFong") != VISE_OK) {
         return VISE_ERR_INVALID_ARG;
     }
     vise::Host api(host);

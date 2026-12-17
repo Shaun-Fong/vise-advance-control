@@ -623,7 +623,13 @@ void note_art_probe(const std::string& class_name, int state, int button,
 // 手机在 0.17.20、暂停/商店菜单屏幕在 0.17.23 起由 on_tick() 每帧快检后立即调
 // poll_keymap_state()，图标仍只读这一份状态，不再自己重复判断。
 // 启动阶段 init() 已把 keymap 状态设成 Menu，所以也不再需要 world_ready 特判。
+// 0.17.29 起，地图的 input_icons.gfx 请求早于 MapInputHandler::update；合成 View
+// 按键的上升沿会先武装一个短时 menu 提示（见 ac_map.cpp），让影片用 [menu] 做
+// primary，而不是上一个玩法状态。真实地图钩子切状态后提示随即清除。
 int icon_effective_state() {
+    if (game_menu_map_icon_hint()) {
+        return static_cast<int>(ac_keymap::State::Menu);
+    }
     return static_cast<int>(ac_keymap::state());
 }
 

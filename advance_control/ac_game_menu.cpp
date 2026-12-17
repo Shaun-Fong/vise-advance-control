@@ -22,10 +22,11 @@
 // 这里只做只读内存读取（read_guarded），不调用游戏函数；任一步失败都按不可见处理。
 // 对非通用 vtable 的 component，游戏会用虚函数取子对象；这里调用不了游戏函数，直接跳过。
 //
-// 0.17.27 起还会读取地图输入处理器（MapInputHandler）的绑定/可见性。地图界面会让
-// VISE 的脚本 tick 停掉，on_tick() 里的菜单快检没有机会运行，因此 ac_map.cpp 在
-// 地图 update/bind 入口维护 handler 和最近一次更新时刻，这里的纯只读判定供它和
-// on_tick() 共用。
+// 0.17.27 起还会读取地图输入处理器（MapInputHandler）。地图界面会让 VISE 的脚本
+// tick 停掉，on_tick() 里的菜单快检没有机会运行，因此 ac_map.cpp 在 update/bind
+// 入口维护 handler 和最近一次更新时刻，这里的纯只读判定供它和 on_tick() 共用。
+// 0.17.28 起状态切换只看对象类型和更新新鲜度，不再等 active/binding 或控件可见性，
+// 否则游戏开始按地图查询按键图标时状态还没切到 [menu]，会出现半批图标取错。
 
 #include "ac_common.hpp"
 
@@ -233,17 +234,21 @@ unsigned game_menu_out_of_play_mask() {
     return read_out_of_play_flags(reinterpret_cast<std::uintptr_t>(base));
 }
 
-bool map_input_handler_bound(std::uintptr_t image_base, std::uintptr_t handler) {
+bool map_input_handler_instance(std::uintptr_t image_base, std::uintptr_t handler) {
     if (image_base == 0 || !map_pointer_valid(handler)) {
         return false;
     }
     std::uint64_t vtable = 0;
-    std::uint8_t active = 0;
-    std::uint64_t binding = 0;
-    if (!read_value(handler + kMapWidgetVtableOff, vtable) ||
-        vtable != image_base + kMapInputHandlerVtableRva) {
+    return read_value(handler + kMapWidgetVtableOff, vtable) &&
+           vtable == image_base + kMapInputHandlerVtableRva;
+}
+
+bool map_input_handler_bound(std::uintptr_t image_base, std::uintptr_t handler) {
+    if (!map_input_handler_instance(image_base, handler)) {
         return false;
     }
+    std::uint8_t active = 0;
+    std::uint64_t binding = 0;
     if (!read_value(handler + kMapHandlerActiveOff, active) || active == 0) {
         return false;
     }
@@ -297,5 +302,7 @@ bool map_input_handler_active(std::uintptr_t image_base, std::uintptr_t handler,
         now_ms - last_update_ms > kMapUpdateStaleMs) {
         return false;
     }
-    return map_input_handler_visible(image_base, handler);
+    // 地图控件往往在开始查询图标后才标记为可见。update 已经在跑就说明地图
+    // 输入处理器接管了按键，此时按 [menu] 处理，不能等 MapCam 控件可见。
+    return map_input_handler_instance(image_base, handler);
 }

@@ -23,6 +23,10 @@ namespace {
 constexpr int kMaxImageSections = 96;
 constexpr std::size_t kPageSize = 4096;
 constexpr std::size_t kMaxToastBytes = 255;
+// VISE 的 GameUI API v1 会在结构尾部追加字段而不改版本号（0.7.1 起由 25804 字节扩展为
+// 40619 字节）。插件只访问前缀中的字段，因此要求表不小于本地这份 v1 结构即可。
+constexpr std::uint32_t kMinGameuiApiSize =
+    static_cast<std::uint32_t>(sizeof(vise_gameui_api_v1));
 
 struct SectionRange {
     std::uint64_t begin = 0;
@@ -143,7 +147,7 @@ bool validate_candidate(const CoreImage& core, std::uintptr_t address) {
     if (!read_guarded(reinterpret_cast<const void*>(address), &api, sizeof(api))) {
         return false;
     }
-    if (api.size != sizeof(vise_gameui_api_v1) || api.version != VISE_GAMEUI_API_VERSION ||
+    if (api.size < kMinGameuiApiSize || api.version != VISE_GAMEUI_API_VERSION ||
         api.available > 1u || api.reserved != 0u) {
         return false;
     }
@@ -185,7 +189,7 @@ const vise_gameui_api_v1* scan_core_image(const CoreImage& core, bool writable_o
                     std::uint32_t version = 0;
                     std::memcpy(&size, page + offset, sizeof(size));
                     std::memcpy(&version, page + offset + sizeof(size), sizeof(version));
-                    if (size != sizeof(vise_gameui_api_v1) ||
+                    if (size < kMinGameuiApiSize ||
                         version != VISE_GAMEUI_API_VERSION) {
                         continue;
                     }

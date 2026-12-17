@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vise_advance_control_tests LANGUAGES CXX)
+project(vise_advance_control_tests LANGUAGES C CXX)
 
 if(NOT WIN32 OR NOT MSVC)
     message(FATAL_ERROR "advance_control offline tests require Windows and MSVC")
@@ -41,17 +41,26 @@ target_compile_features(advance_radio_guard_test PRIVATE cxx_std_20)
 target_include_directories(advance_radio_guard_test PRIVATE "${AC_ROOT}")
 add_test(NAME radio_guard COMMAND advance_radio_guard_test)
 
+set(AC_MINHOOK_DIR "${AC_ROOT}/custom-plugins/third_party/minhook")
 add_executable(advance_game_menu_test
     game_menu_test.cpp
-    "${AC_ROOT}/advance_control/ac_game_menu.cpp")
+    "${AC_ROOT}/advance_control/ac_game_menu.cpp"
+    "${AC_ROOT}/advance_control/ac_map.cpp"
+    "${AC_MINHOOK_DIR}/src/buffer.c"
+    "${AC_MINHOOK_DIR}/src/hook.c"
+    "${AC_MINHOOK_DIR}/src/trampoline.c"
+    "${AC_MINHOOK_DIR}/src/hde/hde32.c"
+    "${AC_MINHOOK_DIR}/src/hde/hde64.c")
 target_compile_features(advance_game_menu_test PRIVATE cxx_std_20)
+target_compile_definitions(advance_game_menu_test PRIVATE MH_STATIC)
 target_include_directories(advance_game_menu_test PRIVATE
     "${AC_ROOT}/advance_control"
     "${AC_ROOT}/sdk/include"
     "${AC_ROOT}/core/include"
     "${AC_ROOT}/custom-plugins"
-    "${AC_ROOT}/custom-plugins/third_party/minhook/include"
-    "${AC_ROOT}/custom-plugins/third_party/minhook/src")
+    "${AC_MINHOOK_DIR}/include"
+    "${AC_MINHOOK_DIR}/src")
+target_link_libraries(advance_game_menu_test PRIVATE user32)
 add_test(NAME game_menu_direct COMMAND advance_game_menu_test direct)
 add_test(NAME game_menu_fallback COMMAND advance_game_menu_test fallback)
 

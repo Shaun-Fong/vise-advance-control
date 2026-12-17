@@ -52,6 +52,7 @@ add_library(advance_control_asi SHARED
     ../advance_control/ac_state.cpp
     ../advance_control/ac_icon.cpp
     ../advance_control/ac_phone.cpp
+    ../advance_control/ac_map.cpp
     ../advance_control/ac_gameui.cpp
     ../advance_control/ac_game_menu.cpp
     ../advance_control/ac_gfx.cpp

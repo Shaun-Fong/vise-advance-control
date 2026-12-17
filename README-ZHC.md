@@ -135,7 +135,7 @@ RSDown = S
 | `custom-plugins/` 下的构建输出 | `advance_control.asi` |
 | `sdk/include/` | VISE 插件 ABI 头文件 |
 | `core/include/vise/game_ui.hpp` | VISE GameUI 原生桥 ABI 头文件 |
-| `tests/` | 离线单元测试（keymap、双语 keymap 模板、player_state、radio_guard、game_menu、gameui） |
+| `tests/` | 离线单元测试（keymap、双语 keymap 模板、player_state、radio_guard、game_menu 含地图检测、gameui） |
 | `scripts/package-advance-control.ps1` | 生成可分发发布包（`plugins/...`） |
 
 ## 构建
@@ -161,7 +161,7 @@ cmake --build build-zhc\tests --config Release
 ctest --test-dir build-zhc\tests -C Release --output-on-failure
 ```
 
-离线测试覆盖：`keymap` 解析与热重载、英文/中文 keymap 模板完整性、`player_state` 分类与手机状态、`radio_guard` 菜单保护、`game_menu` 的 HUD Screen Table / Out-of-Play 标志读取（direct 和 fallback 两条路径），以及 `gameui` 状态 toast 的 `debug` 门控（`debug=0` 不发送、`debug=1` 发送并取消上一条）。
+离线测试覆盖：`keymap` 解析与热重载、英文/中文 keymap 模板完整性、`player_state` 分类与手机状态、`radio_guard` 菜单保护、`game_menu` 的 HUD Screen Table / Out-of-Play 标志 / MapInputHandler 地图判定读取（direct 和 fallback 两条路径），以及 `gameui` 状态 toast 的 `debug` 门控（`debug=0` 不发送、`debug=1` 发送并取消上一条）。
 
 独立仓库只保留插件源码、构建目标和离线单元测试；`advance_control/README.md` 中提到的 `camtest`、离线宿主等实机/集成夹具没有包含在本仓库中。
 

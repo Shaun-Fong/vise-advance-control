@@ -165,6 +165,7 @@ struct Runtime {
     double next_keymap_log = 0.0;
     double next_keymap_diag = 0.0;
     double next_look_retry = 0.0;
+    double next_map_retry = 0.0;
     double next_gi_retry = 0.0;
 
     double clock = 0.0;
@@ -494,6 +495,23 @@ constexpr unsigned kGameMenuOutOfPlayModal = 1u << 5;
 // 读游戏的 Out-of-Play 暂停/前端标志，返回当前非零标志的位掩码；读不到或都为零返回 0。
 // 全部 read_guarded 只读，不调用游戏函数。
 unsigned game_menu_out_of_play_mask();
+
+// 地图（MapInputHandler）：脚本 tick 在游戏地图打开期间会暂停，因此 ac_map.cpp 在
+// 地图输入处理器的 update/bind 入口维护一个轻量状态，供菜单探测每帧读取。
+// game_menu_map_open() 只读内存、不调用游戏原生，可在任意线程调用。
+bool game_menu_map_open();
+bool map_hooks_active();
+bool install_map_hooks();
+void uninstall_map_hooks();
+std::string map_diag_text();
+
+// 地图输入处理器纯只读判定（ac_game_menu.cpp）：handler 的 vtable/active/binding、
+// MapCam 控件可见性，以及最近一次 update 是否在 250ms 内。给 ac_map.cpp 和单测共用。
+bool map_input_handler_bound(std::uintptr_t image_base, std::uintptr_t handler);
+bool map_input_handler_visible(std::uintptr_t image_base, std::uintptr_t handler);
+bool map_input_handler_active(std::uintptr_t image_base, std::uintptr_t handler,
+                              unsigned long long last_update_ms,
+                              unsigned long long now_ms);
 
 // ---------------------------------------------------------------------------
 // 菜单（ac_menu.cpp）

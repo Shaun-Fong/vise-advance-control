@@ -278,8 +278,10 @@ bool radio_base_allowed(ac_keymap::State state) {
 // 系统光标显示出来，但改装车等游戏内自绘界面不一定；相机是否停滞、ECS 是否读到
 // 玩家也只是启发式。0.17.11 起再直接读 HUD Screen Table 的 ShopMenu / PauseMenu
 // 可见性，作为 [menu] 的显式证据；0.17.25 起再读 Out-of-Play 暂停/前端标志（地图等
-// 不一定让 HUD 菜单屏幕可见）。原有光标 / 相机 / ECS 判据保留，VISE 菜单开着时不算。
-// 每个条件都记进诊断文件，哪条不满足能直接看出来。
+// 不一定让 HUD 菜单屏幕可见）。0.17.27 起，地图打开期间 VISE 脚本 tick 会停，因此
+// ac_map.cpp 直接从 MapInputHandler 的 update/bind 入口维护地图显式信号；地图打开时
+// 不用等 on_tick 也能把状态切到 [menu]。原有光标 / 相机 / ECS 判据保留，VISE 菜单
+// 开着时不算。每个条件都记进诊断文件，哪条不满足能直接看出来。
 std::atomic<bool> g_menu_open{false};
 std::atomic<unsigned> g_gmenu_bits{0};
 std::atomic<unsigned> g_gmenu_oop_mask{0};
@@ -356,9 +358,13 @@ MenuProbe probe_menu(bool state_ok) {
     // 0.17.25：地图/暂停界面不一定让 PauseMenu 屏幕可见；Out-of-Play 暂停标志非零也直接判菜单。
     const unsigned oop_mask = game_menu_out_of_play_mask();
     const bool oop_menu = oop_mask != 0;
+    // 0.17.27：地图（MapInputHandler）由 ac_map.cpp 的热路径钩子维护；脚本 tick 停了
+    // 它也会更新这个信号，因此地图打开时不用等下一次 150ms 轮询。
+    const bool map_menu = game_menu_map_open();
     // F4 菜单开着时不切到游戏菜单状态：两个菜单归两套逻辑。
     probe.open = !g_rt.menu_visible.load(std::memory_order_relaxed) &&
-                 (!world_ready || camera_stalled || cursor_menu || screen_menu || oop_menu);
+                 (!world_ready || camera_stalled || cursor_menu || screen_menu || oop_menu ||
+                  map_menu);
     unsigned bits = 0;
     bits |= probe.shown ? 1u : 0u;
     bits |= probe.inside ? 2u : 0u;
@@ -369,6 +375,7 @@ MenuProbe probe_menu(bool state_ok) {
     bits |= cursor_menu ? 64u : 0u;
     bits |= (screen_mask & kGameMenuScreenShop) != 0 ? 128u : 0u;
     bits |= (screen_mask & kGameMenuScreenPause) != 0 ? 256u : 0u;
+    bits |= map_menu ? 512u : 0u;
     g_gmenu_bits.store(bits, std::memory_order_relaxed);
     g_gmenu_oop_mask.store(oop_mask, std::memory_order_relaxed);
     g_gmenu_cam_idle.store(cam_idle, std::memory_order_relaxed);
@@ -476,6 +483,9 @@ bool fast_game_menu_screen_open() {
     if (g_rt.menu_visible.load(std::memory_order_relaxed)) {
         return false;
     }
+    if (game_menu_map_open()) {
+        return true;
+    }
     if (game_menu_out_of_play_mask() != 0) {
         return true;
     }
@@ -558,7 +568,7 @@ std::string process_image_name(DWORD pid) {
 
 // 诊断文件表头的第一行。版本变了就把旧日志清掉重写：一直往旧文件追加的话，
 // 表头会永远停在装第一版时的版本号上，看日志的人会以为跑的还在老版本。
-constexpr char kDiagHeader[] = "# advance_control 0.17.26";
+constexpr char kDiagHeader[] = "# advance_control 0.17.27";
 
 void write_keymap_diag(const char* reason) {
     if (!g_rt.debug.load(std::memory_order_relaxed)) {
@@ -848,14 +858,15 @@ void write_keymap_diag(const char* reason) {
     const unsigned gmenu = g_gmenu_bits.load(std::memory_order_relaxed);
     std::fprintf(file,
                  "  gmenu: open=%d show=%d inside=%d fg_ours=%d state_ok=%d cam_stall=%d "
-                 "cam_idle=%llums cursor_menu=%d hud_shop=%d hud_pause=%d oop=0x%02X\n",
+                 "cam_idle=%llums cursor_menu=%d hud_shop=%d hud_pause=%d oop=0x%02X map=%d\n",
                  (gmenu & 8u) != 0 ? 1 : 0, (gmenu & 1u) != 0 ? 1 : 0,
                  (gmenu & 2u) != 0 ? 1 : 0, (gmenu & 4u) != 0 ? 1 : 0,
                  (gmenu & 16u) != 0 ? 1 : 0, (gmenu & 32u) != 0 ? 1 : 0,
                  g_gmenu_cam_idle.load(std::memory_order_relaxed),
                  (gmenu & 64u) != 0 ? 1 : 0, (gmenu & 128u) != 0 ? 1 : 0,
                  (gmenu & 256u) != 0 ? 1 : 0,
-                 g_gmenu_oop_mask.load(std::memory_order_relaxed));
+                 g_gmenu_oop_mask.load(std::memory_order_relaxed),
+                 (gmenu & 512u) != 0 ? 1 : 0);
     // menu_mod=1 表示认出了菜单模块（菜单自己的 GetAsyncKeyState 才不会被挡）；
     // 另外 F4 / Insert 属于菜单热键，任何情况下都放行。
     std::fprintf(file, "  hooks: ok=%d failed=%d msgs=%d menu_mod=%d menu_vis=%d world=%d\n",
@@ -908,6 +919,7 @@ void write_keymap_diag(const char* reason) {
                  GetModuleHandleW(L"GameInput.dll") != nullptr ? 1 : 0,
                  g_rt.block.load(std::memory_order_relaxed) ? 1 : 0);
     std::fputs(phone_diag_text().c_str(), file);
+    std::fputs(map_diag_text().c_str(), file);
     std::fputs(gameui_diag_text().c_str(), file);
     std::fputs(icon_diag_text().c_str(), file);
     const std::string body = ac_keymap::describe();
@@ -1014,6 +1026,12 @@ void VISE_CALL on_tick(void*, double dt_seconds) {
         g_rt.clock >= g_rt.next_look_retry) {
         g_rt.next_look_retry = g_rt.clock + 3.0;
         install_look_hook();
+    }
+    // 地图钩子：插件加载时游戏可能还没映射，挂不上就每 3 秒重试；挂上后地图打开
+    // 不再依赖脚本 tick（tick 在地图期间会停）。
+    if (!map_hooks_active() && g_rt.clock >= g_rt.next_map_retry) {
+        g_rt.next_map_retry = g_rt.clock + 3.0;
+        install_map_hooks();
     }
     // 钩子挂不上时走另一条路：屏蔽里把鼠标位移原样放行（只清按键），让游戏自己的
     // 视角计算去吃这段位移，这也是 1:1。两种情况都要让 RightStick 让路，免得双份。
@@ -1150,7 +1168,7 @@ void load_keymap_file() {
 }
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
-    if (vise::fill_info(info, "advance_control", "0.17.26", "ShaunFong") != VISE_OK) {
+    if (vise::fill_info(info, "advance_control", "0.17.27", "ShaunFong") != VISE_OK) {
         return VISE_ERR_INVALID_ARG;
     }
     vise::Host api(host);
@@ -1196,6 +1214,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     // 手机 UI 判定：钩住 phone home 的注册/注销入口。core 的钩子先于插件加载，
     // 这里用 MinHook 套在 core 的 E9 上即可（游戏还没映射时由 tick 继续重试）。
     install_phone_hooks();
+    // 地图判定：地图打开时游戏脚本 tick 会停，必须从 MapInputHandler 入口直接切状态。
+    install_map_hooks();
     // 状态 toast：仅在 debug=1 时启用。VISE core 在加载插件前已经初始化 GameUI 桥，
     // 这里直接定位它的表；debug=0 不扫描桥，也不发送状态 toast。
     if (g_rt.debug.load(std::memory_order_relaxed)) {
@@ -1266,6 +1286,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     uninstall_camera_hook();
     uninstall_icon_hook();
     uninstall_phone_hooks();
+    uninstall_map_hooks();
     uninstall_gameui_bridge();
     if (g_minhook_owner) {
         MH_Uninitialize();

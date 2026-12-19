@@ -368,9 +368,9 @@ void __fastcall detour_look_pull(void* block, int mode, void* a3, void* a4) {
     native_aim_apply(block);
 }
 
-// 游戏本体不一定就是进程主模块：vodka 这类启动器会把游戏装进
-// cache\images\larp-image-<build>.dll。用相机那份的 auto_centre prologue 认它，
-// 逐个模块比对 base + kAutoCentreRva，取镜像最大的那个。
+// 游戏本体不一定就是进程主模块：部分启动器把游戏放进 cache\images\larp-image-<build>.dll，
+// 还有的用手动映射，游戏镜像不在模块列表里。先用 auto_centre prologue 枚举模块取最大的那个，
+// 找不到再和相机/图标一样扫描进程里的映射 PE。
 std::uint8_t* find_game_image_base(std::size_t* image_size_out) {
     if (image_size_out != nullptr) {
         *image_size_out = 0;
@@ -378,34 +378,43 @@ std::uint8_t* find_game_image_base(std::size_t* image_size_out) {
     HANDLE process = GetCurrentProcess();
     HMODULE modules[512]{};
     DWORD needed = 0;
-    if (EnumProcessModules(process, modules, sizeof(modules), &needed) == FALSE) {
-        return nullptr;
-    }
-    const DWORD count = needed / static_cast<DWORD>(sizeof(HMODULE));
-    std::uint8_t* best = nullptr;
-    std::size_t best_size = 0;
-    for (DWORD i = 0; i < count && i < 512; ++i) {
-        MODULEINFO info{};
-        if (GetModuleInformation(process, modules[i], &info, sizeof(info)) == FALSE ||
-            info.lpBaseOfDll == nullptr ||
-            info.SizeOfImage <= kAutoCentreRva + sizeof(kAutoCentrePrologue)) {
-            continue;
+    if (EnumProcessModules(process, modules, sizeof(modules), &needed) != FALSE) {
+        const DWORD count = needed / static_cast<DWORD>(sizeof(HMODULE));
+        std::uint8_t* best = nullptr;
+        std::size_t best_size = 0;
+        for (DWORD i = 0; i < count && i < 512; ++i) {
+            MODULEINFO info{};
+            if (GetModuleInformation(process, modules[i], &info, sizeof(info)) == FALSE ||
+                info.lpBaseOfDll == nullptr ||
+                info.SizeOfImage <= kAutoCentreRva + sizeof(kAutoCentrePrologue)) {
+                continue;
+            }
+            auto* base = static_cast<std::uint8_t*>(info.lpBaseOfDll);
+            std::uint8_t bytes[sizeof(kAutoCentrePrologue)]{};
+            if (!read_guarded(base + kAutoCentreRva, bytes, sizeof(bytes)) ||
+                std::memcmp(bytes, kAutoCentrePrologue, sizeof(bytes)) != 0) {
+                continue;
+            }
+            if (best == nullptr || info.SizeOfImage > best_size) {
+                best = base;
+                best_size = info.SizeOfImage;
+            }
         }
-        auto* base = static_cast<std::uint8_t*>(info.lpBaseOfDll);
-        std::uint8_t bytes[sizeof(kAutoCentrePrologue)]{};
-        if (!read_guarded(base + kAutoCentreRva, bytes, sizeof(bytes)) ||
-            std::memcmp(bytes, kAutoCentrePrologue, sizeof(bytes)) != 0) {
-            continue;
-        }
-        if (best == nullptr || info.SizeOfImage > best_size) {
-            best = base;
-            best_size = info.SizeOfImage;
+        if (best != nullptr) {
+            if (image_size_out != nullptr) {
+                *image_size_out = best_size;
+            }
+            return best;
         }
     }
-    if (best != nullptr && image_size_out != nullptr) {
-        *image_size_out = best_size;
+    // 模块列表里没有（vodka/手动映射的游戏镜像）：退回和相机/图标共用的映射 PE 扫描。
+    bool exact = false;
+    PeIdentity identity{};
+    std::uint8_t* mapped = find_mapped_game_image(&exact, &identity);
+    if (mapped != nullptr && image_size_out != nullptr) {
+        *image_size_out = identity.image_size;
     }
-    return best;
+    return mapped;
 }
 
 // 只在游戏镜像自己的可执行区里找函数头，绝不跨进程乱扫：命中多处就放弃，

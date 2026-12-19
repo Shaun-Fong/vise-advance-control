@@ -21,6 +21,10 @@ Unlike Xbox input or the keyboard-and-mouse input built into runners such as Vic
 - **Maximum customization** — plain-text keymaps reload live, several keys can share one controller button, individual bindings can be disabled per state, and custom key icons can be swapped in.
 - **Built for VISE** — switches and reload live in the VISE in-game menu, with optional state toasts, diagnostics, and icon replacement.
 
+## Requirements
+
+- **VISE v0.5.0 or newer** (plugin ABI 1.5; tested with VISE v0.7.1).
+
 ## Configuration Guide
 
 Advance Control is configured with plain-text INI files. No build step is needed to change controls.

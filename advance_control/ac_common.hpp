@@ -336,6 +336,7 @@ extern std::atomic<bool> g_look_hooked;
 extern std::atomic<std::uintptr_t> g_look_jump;
 extern std::atomic<int> g_look_src;
 extern std::atomic<int> g_look_mh_status;
+extern std::atomic<int> g_look_attempts;
 extern std::atomic<std::uint64_t> g_look_calls;
 extern std::atomic<std::uint64_t> g_look_applied;
 

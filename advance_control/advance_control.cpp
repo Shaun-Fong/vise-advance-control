@@ -568,7 +568,7 @@ std::string process_image_name(DWORD pid) {
 
 // 诊断文件表头的第一行。版本变了就把旧日志清掉重写：一直往旧文件追加的话，
 // 表头会永远停在装第一版时的版本号上，看日志的人会以为跑的还在老版本。
-constexpr char kDiagHeader[] = "# advance_control 1.0.4";
+constexpr char kDiagHeader[] = "# advance_control 1.0.5";
 
 void write_keymap_diag(const char* reason) {
     if (!g_rt.debug.load(std::memory_order_relaxed)) {
@@ -727,6 +727,7 @@ void write_keymap_diag(const char* reason) {
                    "# 0.17.28 起 GameUI 表兼容 VISE 在 v1 尾部追加字段（size 可大于插件本地结构）\n"
                    "# 0.17.29 起合成 View 上升沿先给图标短时 [menu] 提示，覆盖 input_icons.gfx 早于\n"
                    "#           MapInputHandler::update 的请求/烘制，避免地图影片按上一个玩法状态取图\n"
+                   "# 1.0.5 起原生瞄准在模块列表找不到游戏镜像时回退扫描映射 PE；native: 行加 att=\n"
                    "# 最新的一块在最下面；文件超过 1 MB 会自动清空重写\n",
                    file);
     }
@@ -891,11 +892,12 @@ void write_keymap_diag(const char* reason) {
                  g_radio_guard_blocks.load(std::memory_order_relaxed));
     // 原生 1:1 瞄准：hook=1 才说明 look_pull 挂上了；applied 是真正注入鼠标位移的帧数。
     std::fprintf(file,
-                 "  native: hook=%d src=%d mh=%d calls=%llu applied=%llu sens_x=%.5f sens_y=%.5f "
-                 "invert=%d\n",
+                 "  native: hook=%d src=%d mh=%d att=%d calls=%llu applied=%llu sens_x=%.5f "
+                 "sens_y=%.5f invert=%d\n",
                  g_look_hooked.load(std::memory_order_relaxed) ? 1 : 0,
                  g_look_src.load(std::memory_order_relaxed),
                  g_look_mh_status.load(std::memory_order_relaxed),
+                 g_look_attempts.load(std::memory_order_relaxed),
                  g_look_calls.load(std::memory_order_relaxed),
                  g_look_applied.load(std::memory_order_relaxed),
                  static_cast<double>(ac_keymap::aim_sensitivity_x()),
@@ -1176,7 +1178,7 @@ void load_keymap_file() {
 }
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
-    if (vise::fill_info(info, "advance_control", "1.0.4", "ShaunFong") != VISE_OK) {
+    if (vise::fill_info(info, "advance_control", "1.0.5", "ShaunFong") != VISE_OK) {
         return VISE_ERR_INVALID_ARG;
     }
     vise::Host api(host);

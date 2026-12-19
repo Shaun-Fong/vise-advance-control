@@ -173,8 +173,23 @@ std::atomic<std::uint64_t> g_look_applied{0};
 std::atomic<int> g_aim_dx{0};
 std::atomic<int> g_aim_dy{0};
 std::atomic<int> g_look_attempts{0};
+std::atomic<int> g_look_fail_stage{0};
+// 上一次 install_look_hook 从哪儿拿到的游戏镜像基址：0=没找到，1=相机钩子已缓存的
+// g_game_base，2=重新扫模块/映射 PE。
+std::atomic<int> g_look_base_src{0};
 
 void __fastcall detour_look_pull(void* block, int mode, void* a3, void* a4);
+
+// 每个失败阶段只提醒一次，避免 3 秒重试把日志刷爆；诊断里 fail= 始终是最新阶段。
+bool first_look_failure_for_stage(int stage) {
+    if (stage < 1 || stage > 31) {
+        return false;
+    }
+    static std::atomic<unsigned> warned{0};
+    const unsigned bit = 1u << static_cast<unsigned>(stage - 1);
+    const unsigned before = warned.fetch_or(bit, std::memory_order_relaxed);
+    return (before & bit) == 0;
+}
 
 // 通用版：在进程里找 image_size 足够大、且 rva 处 prologue 匹配的 PE 镜像。
 std::uint8_t* find_game_image_for(std::uintptr_t rva, const std::uint8_t* prologue,
@@ -411,6 +426,19 @@ std::uint8_t* find_game_image_base(std::size_t* image_size_out) {
     bool exact = false;
     PeIdentity identity{};
     std::uint8_t* mapped = find_mapped_game_image(&exact, &identity);
+    if (mapped == nullptr) {
+        // 相机钩子（install_camera_hook）会先于原生瞄准安装，MINHOOK 会把
+        // base+kAutoCentreRva 处的 auto_centre prologue 改成 E9 跳转；此时
+        // find_mapped_game_image 的 auto_centre 标记已经认不出镜像。改用还没被
+        // 我们改过的 look_pull prologue 在映射 PE 里找同一个游戏镜像。
+        bool look_exact = false;
+        PeIdentity look_identity{};
+        mapped = find_game_image_for(kLookPullRva, kLookPullPrologue, sizeof(kLookPullPrologue),
+                                     &look_exact, &look_identity);
+        if (mapped != nullptr) {
+            identity = look_identity;
+        }
+    }
     if (mapped != nullptr && image_size_out != nullptr) {
         *image_size_out = identity.image_size;
     }
@@ -476,15 +504,41 @@ bool install_look_hook() {
     if (g_look_hooked.load(std::memory_order_acquire)) {
         return true;
     }
-    if (g_look_attempts.fetch_add(1, std::memory_order_relaxed) >= 3) {
-        return false;
-    }
+    // 0.13.5 的“最多 3 次”会在插件比游戏镜像早加载时把机会一次性耗光，之后 on_tick
+    // 再重试也只会在第一行空转（1.0.4/1.0.5 实机日志里 native: att= 一直涨、hook=0）。
+    // 插件已经校验过失败原因并做了日志限频，这里不再设次数上限，每 3 秒由 on_tick 重试。
+    g_look_attempts.fetch_add(1, std::memory_order_relaxed);
+    g_look_fail_stage.store(0, std::memory_order_relaxed);
+    g_look_base_src.store(0, std::memory_order_relaxed);
     std::size_t image_size = 0;
-    std::uint8_t* base = find_game_image_base(&image_size);
+    std::uint8_t* base = nullptr;
+    // 相机/图标钩子若已经定位到游戏镜像，g_game_base 会比模块/映射扫描更早可用。
+    // 这里只能校验 PE 身份，不能再校验 auto_centre prologue：相机钩子（初始化时）
+    // 已经把 base+kAutoCentreRva 的 7 个 prologue 字节换成 E9 跳转，用它当“游戏镜像
+    // 标记”会在相机挂上后永远认不出镜像（1.0.6 实机 native: fail=1 的根因）。
+    // look_pull 是否真在当前镜像里，由下面 base+kLookPullRva 的校验决定。
+    const std::uintptr_t cached = g_game_base.load(std::memory_order_acquire);
+    if (cached != 0) {
+        PeIdentity identity{};
+        auto* candidate = reinterpret_cast<std::uint8_t*>(cached);
+        if (read_pe_identity(candidate, &identity) &&
+            identity.image_size > kLookPullRva + 0x100) {
+            image_size = identity.image_size;
+            base = candidate;
+            g_look_base_src.store(1, std::memory_order_relaxed);
+        }
+    }
     if (base == nullptr) {
-        static std::atomic<bool> warned{false};
-        if (!warned.exchange(true, std::memory_order_relaxed)) {
-            log("瞄准: 没找到游戏镜像（auto_centre prologue 不匹配任何模块），原生 1:1 关闭");
+        base = find_game_image_base(&image_size);
+        if (base != nullptr) {
+            g_look_base_src.store(2, std::memory_order_relaxed);
+        }
+    }
+    if (base == nullptr) {
+        g_look_fail_stage.store(1, std::memory_order_relaxed);
+        if (first_look_failure_for_stage(1)) {
+            log("瞄准: 没找到游戏镜像（模块列表和映射 PE 都没有 auto_centre prologue），"
+                "原生 1:1 暂未启用，3 秒后重试");
         }
         return false;
     }
@@ -515,11 +569,14 @@ bool install_look_hook() {
                     static_cast<unsigned long long>(kLookPullRva),
                     static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(dest)));
             } else {
-                log("瞄准: RVA 0x%llX 处是 E9 跳转，目标 0x%llX 的 prologue 也不匹配"
-                    "（%02X %02X %02X %02X），不在那里挂",
-                    static_cast<unsigned long long>(kLookPullRva),
-                    static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(dest)),
-                    dest_head[0], dest_head[1], dest_head[2], dest_head[3]);
+                static std::atomic<bool> warned_e9{false};
+                if (!warned_e9.exchange(true, std::memory_order_relaxed)) {
+                    log("瞄准: RVA 0x%llX 处是 E9 跳转，目标 0x%llX 的 prologue 也不匹配"
+                        "（%02X %02X %02X %02X），不在那里挂",
+                        static_cast<unsigned long long>(kLookPullRva),
+                        static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(dest)),
+                        dest_head[0], dest_head[1], dest_head[2], dest_head[3]);
+                }
             }
         }
     }
@@ -539,25 +596,43 @@ bool install_look_hook() {
                 static_cast<unsigned long long>(kLookPullRva),
                 static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(found)));
         } else {
-            log("瞄准: 原生 1:1 关闭 —— RVA 0x%llX 的 prologue 不匹配，镜像内特征码命中 %zu 处%s；"
-                "挂错函数会崩游戏，所以这次不挂",
-                static_cast<unsigned long long>(kLookPullRva), hits,
-                aligned ? "" : "（最近一处前面不是对齐填充）");
+            g_look_fail_stage.store(2, std::memory_order_relaxed);
+            if (first_look_failure_for_stage(2)) {
+                log("瞄准: 原生 1:1 暂未启用 —— RVA 0x%llX 的 prologue 不匹配，"
+                    "镜像内特征码命中 %zu 处%s；挂错函数会崩游戏，3 秒后重试",
+                    static_cast<unsigned long long>(kLookPullRva), hits,
+                    aligned ? "" : "（最近一处前面不是对齐填充）");
+            }
             return false;
         }
     }
     if (!ensure_minhook()) {
+        g_look_fail_stage.store(3, std::memory_order_relaxed);
         return false;
     }
     const MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&detour_look_pull),
                                            reinterpret_cast<void**>(&g_real_look_pull));
     g_look_mh_status.store(static_cast<int>(status), std::memory_order_relaxed);
     if (status != MH_OK) {
-        log("瞄准: 挂钩 look_pull 失败（MinHook %d）", static_cast<int>(status));
+        g_look_fail_stage.store(4, std::memory_order_relaxed);
+        if (first_look_failure_for_stage(4)) {
+            log("瞄准: 挂钩 look_pull 失败（MinHook %d），3 秒后重试", static_cast<int>(status));
+        }
         g_real_look_pull = nullptr;
         return false;
     }
-    MH_EnableHook(target);
+    const MH_STATUS enable = MH_EnableHook(target);
+    if (enable != MH_OK) {
+        g_look_fail_stage.store(5, std::memory_order_relaxed);
+        if (first_look_failure_for_stage(5)) {
+            log("瞄准: 启用 look_pull 钩子失败（MinHook %d），3 秒后重试",
+                static_cast<int>(enable));
+        }
+        MH_RemoveHook(target);
+        g_real_look_pull = nullptr;
+        return false;
+    }
+    g_look_fail_stage.store(0, std::memory_order_relaxed);
     g_look_target = target;
     g_look_src.store(source, std::memory_order_relaxed);
     g_look_hooked.store(true, std::memory_order_release);

@@ -41,6 +41,11 @@ target_compile_features(advance_radio_guard_test PRIVATE cxx_std_20)
 target_include_directories(advance_radio_guard_test PRIVATE "${AC_ROOT}")
 add_test(NAME radio_guard COMMAND advance_radio_guard_test)
 
+add_executable(advance_cursor_test cursor_test.cpp)
+target_compile_features(advance_cursor_test PRIVATE cxx_std_17)
+target_include_directories(advance_cursor_test PRIVATE "${AC_ROOT}/advance_control")
+add_test(NAME cursor COMMAND advance_cursor_test)
+
 set(AC_MINHOOK_DIR "${AC_ROOT}/custom-plugins/third_party/minhook")
 add_executable(advance_game_menu_test
     game_menu_test.cpp

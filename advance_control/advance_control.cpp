@@ -568,7 +568,7 @@ std::string process_image_name(DWORD pid) {
 
 // 诊断文件表头的第一行。版本变了就把旧日志清掉重写：一直往旧文件追加的话，
 // 表头会永远停在装第一版时的版本号上，看日志的人会以为跑的还在老版本。
-constexpr char kDiagHeader[] = "# advance_control 1.0.5";
+constexpr char kDiagHeader[] = "# advance_control 1.0.7";
 
 void write_keymap_diag(const char* reason) {
     if (!g_rt.debug.load(std::memory_order_relaxed)) {
@@ -611,6 +611,17 @@ void write_keymap_diag(const char* reason) {
         moved(g_kb_calls.load(std::memory_order_relaxed));
         moved(g_raw_seen.load(std::memory_order_relaxed));
         moved(g_raw_mouse_pass.load(std::memory_order_relaxed));
+        moved(static_cast<unsigned long long>(
+            g_look_fail_stage.load(std::memory_order_relaxed)));
+        moved(static_cast<unsigned long long>(
+            g_look_base_src.load(std::memory_order_relaxed)));
+        moved(g_cursor_hooked.load(std::memory_order_relaxed) ? 1ull : 0ull);
+        moved(g_cursor_calls.load(std::memory_order_relaxed));
+        moved(g_cursor_moved.load(std::memory_order_relaxed));
+        moved(g_cursor_pinned.load(std::memory_order_relaxed));
+        moved(g_cursor_pin_failed.load(std::memory_order_relaxed));
+        moved(g_cursor_set_calls.load(std::memory_order_relaxed));
+        moved(g_cursor_set_anchored.load(std::memory_order_relaxed));
         if (!event) {
             // 内容没变也每 2 秒写一条：菜单/界面上什么都不动的时候（比如刚启动还没读
             // 到玩家），只看“有没有变化”会让文件停在加载那一块，事后完全看不出来
@@ -728,6 +739,11 @@ void write_keymap_diag(const char* reason) {
                    "# 0.17.29 起合成 View 上升沿先给图标短时 [menu] 提示，覆盖 input_icons.gfx 早于\n"
                    "#           MapInputHandler::update 的请求/烘制，避免地图影片按上一个玩法状态取图\n"
                    "# 1.0.5 起原生瞄准在模块列表找不到游戏镜像时回退扫描映射 PE；native: 行加 att=\n"
+                   "# 1.0.6 起去掉原生瞄准的 3 次上限（失败每 3 秒重试，native: 行加 fail= 阶段，mh=是\n"
+                   "#         MH_CreateHook 的返回值）；并接管 HLE 的 GetCursorPos/SetCursorPos 光标路径，\n"
+                   "#         进入原生瞄准时把位移喂给 look_pull 并钉住光标，cursor: 行给出接管计数\n"
+                   "# 1.0.7 起原生瞄准定位缓存基址时只校验 PE 身份（不再校验会被相机钩子覆盖的\n"
+                   "#         auto_centre prologue），native: 行加 bsrc=（1=缓存基址，2=重新扫描）；光标只在前台属于本进程时接管\n"
                    "# 最新的一块在最下面；文件超过 1 MB 会自动清空重写\n",
                    file);
     }
@@ -844,6 +860,16 @@ void write_keymap_diag(const char* reason) {
                  g_raw_hid_calls.load(std::memory_order_relaxed),
                  g_raw_buffer_calls.load(std::memory_order_relaxed),
                  g_raw_seen.load(std::memory_order_relaxed));
+    std::fprintf(file,
+                 "  cursor: hooked=%d calls=%llu moved=%llu pinned=%llu pin_fail=%llu "
+                 "set=%llu set_anchor=%llu\n",
+                 g_cursor_hooked.load(std::memory_order_relaxed) ? 1 : 0,
+                 g_cursor_calls.load(std::memory_order_relaxed),
+                 g_cursor_moved.load(std::memory_order_relaxed),
+                 g_cursor_pinned.load(std::memory_order_relaxed),
+                 g_cursor_pin_failed.load(std::memory_order_relaxed),
+                 g_cursor_set_calls.load(std::memory_order_relaxed),
+                 g_cursor_set_anchored.load(std::memory_order_relaxed));
     // 游戏实际看到的按钮位变化：n=总变化次数，dt=最近 7 次变化的间隔（毫秒，旧→新）。
     // 按住一个键不松时 n 应该只 +1；如果 n 一直涨，就是我们的输出在抖，而不是游戏的锅。
     {
@@ -892,12 +918,14 @@ void write_keymap_diag(const char* reason) {
                  g_radio_guard_blocks.load(std::memory_order_relaxed));
     // 原生 1:1 瞄准：hook=1 才说明 look_pull 挂上了；applied 是真正注入鼠标位移的帧数。
     std::fprintf(file,
-                 "  native: hook=%d src=%d mh=%d att=%d calls=%llu applied=%llu sens_x=%.5f "
-                 "sens_y=%.5f invert=%d\n",
+                 "  native: hook=%d src=%d mh=%d att=%d fail=%d bsrc=%d calls=%llu applied=%llu "
+                 "sens_x=%.5f sens_y=%.5f invert=%d\n",
                  g_look_hooked.load(std::memory_order_relaxed) ? 1 : 0,
                  g_look_src.load(std::memory_order_relaxed),
                  g_look_mh_status.load(std::memory_order_relaxed),
                  g_look_attempts.load(std::memory_order_relaxed),
+                 g_look_fail_stage.load(std::memory_order_relaxed),
+                 g_look_base_src.load(std::memory_order_relaxed),
                  g_look_calls.load(std::memory_order_relaxed),
                  g_look_applied.load(std::memory_order_relaxed),
                  static_cast<double>(ac_keymap::aim_sensitivity_x()),
@@ -1048,6 +1076,7 @@ void VISE_CALL on_tick(void*, double dt_seconds) {
     ac_keymap::set_native_aim_active(blocking() &&
                                      (g_look_hooked.load(std::memory_order_acquire) ||
                                       ac_keymap::native_aim()));
+    sync_cursor_capture();
     // GameInput 是静态导入，插件加载时它已经在；万一没加载就每 3 秒重试。
     if (!g_gi_hooked.load(std::memory_order_acquire) && g_rt.clock >= g_rt.next_gi_retry) {
         g_rt.next_gi_retry = g_rt.clock + 3.0;
@@ -1178,7 +1207,7 @@ void load_keymap_file() {
 }
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
-    if (vise::fill_info(info, "advance_control", "1.0.5", "ShaunFong") != VISE_OK) {
+    if (vise::fill_info(info, "advance_control", "1.0.7", "ShaunFong") != VISE_OK) {
         return VISE_ERR_INVALID_ARG;
     }
     vise::Host api(host);

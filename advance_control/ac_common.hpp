@@ -239,6 +239,8 @@ bool is_allowed_caller(void* caller);
 // 输入钩子（ac_input.cpp）：键盘 / 原始输入 / XInput / GameInput / dinput8
 // ---------------------------------------------------------------------------
 
+using GetCursorPosFn = BOOL(WINAPI*)(LPPOINT);
+using SetCursorPosFn = BOOL(WINAPI*)(int, int);
 using GetAsyncKeyStateFn = SHORT(WINAPI*)(int);
 using GetKeyStateFn = SHORT(WINAPI*)(int);
 using GetKeyboardStateFn = BOOL(WINAPI*)(PBYTE);
@@ -248,6 +250,8 @@ using XInputGetStateFn = DWORD(WINAPI*)(DWORD, void*);
 using XInputGetKeystrokeFn = DWORD(WINAPI*)(DWORD, UINT, void*);
 using XInputGetCapabilitiesFn = DWORD(WINAPI*)(DWORD, DWORD, void*);
 
+extern GetCursorPosFn g_real_get_cursor_pos;
+extern SetCursorPosFn g_real_set_cursor_pos;
 extern GetAsyncKeyStateFn g_real_get_async_key;
 extern GetKeyStateFn g_real_get_key_state;
 extern GetKeyboardStateFn g_real_get_keyboard_state;
@@ -271,6 +275,14 @@ extern std::atomic<unsigned long long> g_raw_mouse_calls;
 extern std::atomic<unsigned long long> g_raw_mouse_pass;
 extern std::atomic<unsigned long long> g_raw_hid_calls;
 extern std::atomic<unsigned long long> g_raw_buffer_calls;
+// 启动器/HLE 的光标轮询路径（原生 1:1 在 Raw Input 无效时靠它拿鼠标位移）。
+extern std::atomic<bool> g_cursor_hooked;
+extern std::atomic<unsigned long long> g_cursor_calls;
+extern std::atomic<unsigned long long> g_cursor_moved;
+extern std::atomic<unsigned long long> g_cursor_pinned;
+extern std::atomic<unsigned long long> g_cursor_pin_failed;
+extern std::atomic<unsigned long long> g_cursor_set_calls;
+extern std::atomic<unsigned long long> g_cursor_set_anchored;
 extern std::atomic<unsigned long long> g_gi_mouse_calls;
 extern std::atomic<unsigned long long> g_gi_mouse_zeroed;
 extern std::atomic<unsigned long long> g_gi_key_calls;
@@ -311,6 +323,9 @@ void ensure_menu_guard_hooks();
 bool install_message_filter();
 void feed_wheel_from_raw(const RAWINPUT* input);
 void feed_native_mouse(int dx, int dy);
+// 每 tick 同步一次：不在原生瞄准/屏蔽状态时清掉光标捕获基准，避免回到玩法后
+// 把菜单里停留很远的真实光标位置算成第一帧的巨大位移。
+void sync_cursor_capture();
 
 // ---------------------------------------------------------------------------
 // 相机（ac_camera.cpp）
@@ -337,6 +352,13 @@ extern std::atomic<std::uintptr_t> g_look_jump;
 extern std::atomic<int> g_look_src;
 extern std::atomic<int> g_look_mh_status;
 extern std::atomic<int> g_look_attempts;
+// 最近一次 install_look_hook 失败发生在哪一步：0=当前没失败，1=没找到镜像，
+// 2=look_pull 定位/校验失败，3=ensure_minhook 失败，4=MH_CreateHook 失败，
+// 5=MH_EnableHook 失败。成功挂上后清零。
+extern std::atomic<int> g_look_fail_stage;
+// 上一次 install_look_hook 从哪里取得游戏镜像基址：0=没找到，1=缓存的 g_game_base，
+// 2=重新扫描模块/映射 PE。
+extern std::atomic<int> g_look_base_src;
 extern std::atomic<std::uint64_t> g_look_calls;
 extern std::atomic<std::uint64_t> g_look_applied;
 

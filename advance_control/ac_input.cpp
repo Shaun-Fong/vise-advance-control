@@ -1,5 +1,6 @@
 // 输入屏蔽：键盘 / 鼠标原始输入 / XInput / GameInput 的钩子。
 #include "ac_common.hpp"
+#include "ac_cursor.hpp"
 #include "ac_radio_guard.hpp"
 
 
@@ -12,6 +13,8 @@ GetKeyStateFn g_real_get_key_state = nullptr;
 GetKeyboardStateFn g_real_get_keyboard_state = nullptr;
 GetRawInputDataFn g_real_get_raw_input_data = nullptr;
 GetRawInputBufferFn g_real_get_raw_input_buffer = nullptr;
+GetCursorPosFn g_real_get_cursor_pos = nullptr;
+SetCursorPosFn g_real_set_cursor_pos = nullptr;
 XInputGetStateFn g_real_xinput_get_state = nullptr;
 XInputGetStateFn g_real_xinput_get_state_ex = nullptr;
 XInputGetKeystrokeFn g_real_xinput_get_keystroke = nullptr;
@@ -41,6 +44,14 @@ std::atomic<unsigned long long> g_raw_mouse_calls{0};
 std::atomic<unsigned long long> g_raw_mouse_pass{0};
 std::atomic<unsigned long long> g_raw_hid_calls{0};
 std::atomic<unsigned long long> g_raw_buffer_calls{0};
+// 启动器/HLE 的鼠标转手柄路径：GetCursorPos 轮询 + SetCursorPos 回中。
+std::atomic<bool> g_cursor_hooked{false};
+std::atomic<unsigned long long> g_cursor_calls{0};
+std::atomic<unsigned long long> g_cursor_moved{0};
+std::atomic<unsigned long long> g_cursor_pinned{0};
+std::atomic<unsigned long long> g_cursor_pin_failed{0};
+std::atomic<unsigned long long> g_cursor_set_calls{0};
+std::atomic<unsigned long long> g_cursor_set_anchored{0};
 // DirectInput 鼠标（左右键的第三条可能的来路）与窗口鼠标按键消息的计数。
 std::atomic<unsigned long long> g_dinput_state_calls{0};
 std::atomic<unsigned long long> g_dinput_buttons_zeroed{0};
@@ -50,6 +61,52 @@ std::atomic<unsigned long long> g_msg_dropped{0};
 std::atomic<bool> g_msg_filter_installed{false};
 
 CallerSlot g_callers[8];
+
+namespace {
+std::mutex g_cursor_mutex;
+ac_cursor::Capture g_cursor_capture;
+
+// 重新进入光标接管时把真实光标放回游戏窗口中心，再把中心作为锚点。否则启动器
+// 下一帧会把菜单里留下的光标坐标算成相对中心的一大段位移，注入成一次视角猛甩。
+bool foreground_is_ours() {
+    HWND foreground = GetForegroundWindow();
+    if (foreground == nullptr) {
+        return false;
+    }
+    DWORD pid = 0;
+    GetWindowThreadProcessId(foreground, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+bool prime_cursor_window_center(LPPOINT center) {
+    if (g_real_set_cursor_pos == nullptr || center == nullptr) {
+        return false;
+    }
+    HWND foreground = GetForegroundWindow();
+    if (foreground == nullptr) {
+        return false;
+    }
+    DWORD pid = 0;
+    GetWindowThreadProcessId(foreground, &pid);
+    if (pid != GetCurrentProcessId()) {
+        return false;
+    }
+    RECT rect{};
+    if (!GetClientRect(foreground, &rect) || rect.right <= rect.left ||
+        rect.bottom <= rect.top) {
+        return false;
+    }
+    POINT middle{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+    if (!ClientToScreen(foreground, &middle)) {
+        return false;
+    }
+    if (g_real_set_cursor_pos(middle.x, middle.y) == FALSE) {
+        return false;
+    }
+    *center = middle;
+    return true;
+}
+}
 
 void note_blocked_caller(void* address) {
     if (address == nullptr) {
@@ -320,6 +377,92 @@ void feed_raw_inputs(const RAWINPUT* data, UINT count) {
         feed_raw_mouse(input);
         at += input->header.dwSize;
     }
+}
+
+// 启动器/HLE 的鼠标转手柄路径（vodka v0.5.5 的 mnk.rs）：每 8ms GetCursorPos，
+// 把相对窗口中心的位移映射成右摇杆，再用 SetCursorPos 把光标拉回中心。插件把
+// look_pull 挂上后必须同时接管这条路径：否则游戏视角会同时吃 HLE 的摇杆和
+// look_pull 的原生注入，看起来“没有屏蔽其它输入”，也不可能是 1:1。
+bool cursor_capture_enabled() {
+    const ac_keymap::State state = ac_keymap::state();
+    return foreground_is_ours() &&
+           ac_cursor::capture_allowed(
+               block_input(), ac_keymap::native_aim(), g_look_hooked.load(std::memory_order_acquire),
+               g_rt.menu_visible.load(std::memory_order_relaxed),
+               g_menu_open.load(std::memory_order_relaxed), state == ac_keymap::State::Menu,
+               state == ac_keymap::State::Phone || phone_ui_open());
+}
+
+void sync_cursor_capture() {
+    if (!cursor_capture_enabled()) {
+        std::lock_guard<std::mutex> lock(g_cursor_mutex);
+        g_cursor_capture.reset();
+    }
+}
+
+BOOL WINAPI detour_get_cursor_pos(LPPOINT point) {
+    if (g_real_get_cursor_pos == nullptr) {
+        return FALSE;
+    }
+    const BOOL ok = g_real_get_cursor_pos(point);
+    g_cursor_calls.fetch_add(1, std::memory_order_relaxed);
+    if (ok == FALSE || point == nullptr) {
+        return ok;
+    }
+    const bool enabled = cursor_capture_enabled();
+    std::lock_guard<std::mutex> lock(g_cursor_mutex);
+    if (!enabled) {
+        g_cursor_capture.reset();
+        return ok;
+    }
+    if (!g_cursor_capture.active()) {
+        POINT center{};
+        if (prime_cursor_window_center(&center)) {
+            g_cursor_capture.on_set(center.x, center.y);
+            point->x = center.x;
+            point->y = center.y;
+            g_cursor_pinned.fetch_add(1, std::memory_order_relaxed);
+            return TRUE;
+        }
+    }
+    int dx = 0;
+    int dy = 0;
+    if (!g_cursor_capture.on_get(point->x, point->y, dx, dy)) {
+        return ok;
+    }
+    g_cursor_moved.fetch_add(1, std::memory_order_relaxed);
+    if (g_real_set_cursor_pos == nullptr ||
+        g_real_set_cursor_pos(g_cursor_capture.anchor_x(), g_cursor_capture.anchor_y()) == FALSE) {
+        g_cursor_pin_failed.fetch_add(1, std::memory_order_relaxed);
+        return ok;
+    }
+    point->x = g_cursor_capture.anchor_x();
+    point->y = g_cursor_capture.anchor_y();
+    int raw_dx = 0;
+    int raw_dy = 0;
+    ac_cursor::cursor_delta_to_raw(dx, dy, raw_dx, raw_dy);
+    feed_native_mouse(raw_dx, raw_dy);
+    g_cursor_pinned.fetch_add(1, std::memory_order_relaxed);
+    return TRUE;
+}
+
+BOOL WINAPI detour_set_cursor_pos(int x, int y) {
+    if (g_real_set_cursor_pos == nullptr) {
+        return FALSE;
+    }
+    g_cursor_set_calls.fetch_add(1, std::memory_order_relaxed);
+    const bool enabled = cursor_capture_enabled();
+    std::lock_guard<std::mutex> lock(g_cursor_mutex);
+    if (!enabled) {
+        g_cursor_capture.reset();
+        return g_real_set_cursor_pos(x, y);
+    }
+    const BOOL ok = g_real_set_cursor_pos(x, y);
+    if (ok != FALSE) {
+        g_cursor_capture.on_set(x, y);
+        g_cursor_set_anchored.fetch_add(1, std::memory_order_relaxed);
+    }
+    return ok;
 }
 
 UINT WINAPI detour_get_raw_input_data(HRAWINPUT raw, UINT command, LPVOID data, PUINT size,
@@ -817,6 +960,13 @@ bool install_hooks() {
     const bool raw_buffer = hook_export(user32, "GetRawInputBuffer",
                                         reinterpret_cast<void*>(&detour_get_raw_input_buffer),
                                         reinterpret_cast<void**>(&g_real_get_raw_input_buffer));
+    const bool cursor_get = hook_export(user32, "GetCursorPos",
+                                        reinterpret_cast<void*>(&detour_get_cursor_pos),
+                                        reinterpret_cast<void**>(&g_real_get_cursor_pos));
+    const bool cursor_set = hook_export(user32, "SetCursorPos",
+                                        reinterpret_cast<void*>(&detour_set_cursor_pos),
+                                        reinterpret_cast<void**>(&g_real_set_cursor_pos));
+    g_cursor_hooked.store(cursor_get && cursor_set, std::memory_order_relaxed);
 
     HMODULE xinput = GetModuleHandleW(L"xinput1_4.dll");
     if (xinput == nullptr) {
@@ -878,7 +1028,7 @@ bool install_hooks() {
 
     const bool messages = install_message_filter();
     const bool any_key = keys_async || keys_state || keyboard || raw_data || raw_buffer ||
-                         messages;
+                         messages || (cursor_get && cursor_set);
     const bool any_pad = pad_state || pad_state_ex || pad_keys || pad_old || pad_13;
     if (!any_key && !any_pad) {
         g_rt.hooks_failed = true;
@@ -893,9 +1043,10 @@ bool install_hooks() {
     g_rt.hooks_failed = false;
     g_radio_guard_raw_hooked.store(pad_raw, std::memory_order_relaxed);
     ac_keymap::set_key_state_fn(g_real_get_async_key);
-    log("advance_control: 输入钩子已安装（键鼠 %d/5，手柄 %d/5，能力钩子=%d）",
+    log("advance_control: 输入钩子已安装（键鼠 %d/5，光标 %d/2，手柄 %d/5，能力钩子=%d）",
         (keys_async ? 1 : 0) + (keys_state ? 1 : 0) + (keyboard ? 1 : 0) + (raw_data ? 1 : 0) +
             (raw_buffer ? 1 : 0),
+        (cursor_get ? 1 : 0) + (cursor_set ? 1 : 0),
         (pad_state ? 1 : 0) + (pad_state_ex ? 1 : 0) + (pad_keys ? 1 : 0) + (pad_old ? 1 : 0) +
             (pad_13 ? 1 : 0),
         pad_caps ? 1 : 0);
@@ -918,6 +1069,11 @@ void uninstall_hooks() {
     g_rt.hooks_ok = false;
     g_radio_guard_raw_hooked.store(false, std::memory_order_relaxed);
     g_radio_guard_sdl_hooked.store(false, std::memory_order_relaxed);
+    g_cursor_hooked.store(false, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(g_cursor_mutex);
+        g_cursor_capture.reset();
+    }
     // 只拆卸输入钩子：相机钩子独立存在，MH_DisableHook(MH_ALL_HOOKS) 会把它一起关掉。
     for (int i = 0; i < g_hook_target_count; ++i) {
         MH_DisableHook(g_hook_targets[i]);
